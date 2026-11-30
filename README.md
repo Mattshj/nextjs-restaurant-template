@@ -2,7 +2,7 @@
 
 Website and booking platform for Hearthwick, a fictional multi-location restaurant group: a concept project by MapleCatch Solutions.
 
-The goal is to show real engineering depth behind a polished restaurant site: a booking engine that handles many users at once, a host dashboard, CRM and analytics. The current stage is the foundation and the homepage, with booking availability served from typed mock data.
+The goal is to show real engineering depth behind a polished restaurant site: a booking engine that handles many users at once, a host dashboard, CRM and analytics. The current stage is the foundation, the homepage and live table availability from PostgreSQL.
 
 > **Status:** in early development. Features are added through small, reviewed pull requests; see the commit history and closed PRs for progress.
 
@@ -40,11 +40,12 @@ Open [http://localhost:3000](http://localhost:3000) to see the site.
 
 Copy `.env.example` to `.env.local` for local overrides. In every deployed environment, set:
 
-| Variable            | Purpose                                                                                                                           |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `SITE_URL`          | Public base URL, used for canonical links, Open Graph URLs, the sitemap and structured data. Defaults to `http://localhost:3000`. |
-| `DATABASE_URL`      | PostgreSQL connection string for the app and the `db:*` scripts.                                                                  |
-| `TEST_DATABASE_URL` | Separate PostgreSQL database for integration tests. Its name must end in `_test`, because the test setup rebuilds its schema.     |
+| Variable              | Purpose                                                                                                                           |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `SITE_URL`            | Public base URL, used for canonical links, Open Graph URLs, the sitemap and structured data. Defaults to `http://localhost:3000`. |
+| `DATABASE_URL`        | PostgreSQL connection string for the app and the `db:*` scripts.                                                                  |
+| `TEST_DATABASE_URL`   | Separate PostgreSQL database for integration tests. Its name must end in `_test`, because the test setup rebuilds its schema.     |
+| `AVAILABILITY_SOURCE` | `database` (default) or `mock`. `mock` serves availability from memory, for demos without a database; the e2e tests use it.       |
 
 ### Database
 
@@ -92,8 +93,8 @@ components/ui/    shadcn/ui components, restyled to Hearthwick
 components/       Shared layout pieces (header, footer, section header)
 features/         Feature code: home sections, booking panel
 lib/              Types, content, booking rules and utilities
-lib/mock/         Mock availability service (replaced by the real API later)
-lib/db/           Database schema, client and seed data (Drizzle)
+lib/mock/         In-memory availability service, for unit tests and demos
+lib/db/           Database schema, client, seed data and availability service
 drizzle/          Generated SQL migrations
 scripts/          Database scripts (migrate, seed)
 tests/integration/ Integration test setup (test database)

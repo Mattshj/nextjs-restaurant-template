@@ -41,8 +41,8 @@ type MockAvailabilityOptions = {
  *   second guest. Availability doesn't hide held slots; the clash is
  *   reported when holding, like a real race between two guests.
  *
- * Times are in the browser's timezone; the real service will use each
- * location's timezone.
+ * Dates and times use the machine's own timezone; the database service
+ * uses each location's.
  */
 export function createMockAvailabilityService({
   now = () => new Date(),

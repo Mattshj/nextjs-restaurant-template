@@ -1,24 +1,36 @@
 import { expect, test, type Page } from "@playwright/test";
+import { addDays, format, isSameMonth, startOfToday } from "date-fns";
 
-// Wednesday 25 November 2026, noon: a fixed "today" keeps dates and slots stable.
-const today = new Date(2026, 10, 25, 12, 0);
+/**
+ * A date `offset` days ahead, distinct per browser project. Availability
+ * is checked on the server against the real date, so dates are relative to
+ * today rather than fixed. The server runs the in-memory mock (see
+ * playwright.config.ts), where each time has one table: projects run in
+ * parallel, so they book different days to never take each other's slot.
+ */
+function bookingDay(offset: number) {
+  const projects = ["desktop", "tablet", "mobile"];
+  const project = Math.max(0, projects.indexOf(test.info().project.name));
+  return addDays(startOfToday(), 2 + project * 2 + offset);
+}
 
-async function chooseDate(page: Page, day: RegExp) {
+async function chooseDate(page: Page, day: Date) {
   const panel = page.locator("#book");
   await panel.getByRole("button", { name: /^Date/ }).click();
-  await page.getByRole("button", { name: day }).click();
+  if (!isSameMonth(day, startOfToday())) {
+    await page.getByRole("button", { name: "Go to the Next Month" }).click();
+  }
+  // Day buttons are named like "Friday, December 4th, 2026".
+  await page.getByRole("button", { name: format(day, "PPPP") }).click();
 }
 
 test.describe("booking a table", () => {
-  test.beforeEach(async ({ page }) => {
-    await page.clock.setFixedTime(today);
-  });
-
   test("a guest finds open times and holds a table", async ({ page }) => {
     await page.goto("/#book");
     const panel = page.locator("#book");
+    const day = bookingDay(0);
 
-    await chooseDate(page, /November 27/);
+    await chooseDate(page, day);
     await panel.getByRole("button", { name: "More guests" }).click();
     await panel.getByRole("button", { name: "Find a table" }).click();
 
@@ -30,7 +42,9 @@ test.describe("booking a table", () => {
     await expect(slot).toBeChecked();
     await expect(page.getByText("Table held for 10 minutes")).toBeVisible();
     await expect(
-      page.getByText(`Downtown · Fri 27 Nov · ${label} · 3 guests`),
+      page.getByText(
+        `Downtown · ${format(day, "EEE d MMM")} · ${label} · 3 guests`,
+      ),
     ).toBeVisible();
   });
 
@@ -48,7 +62,7 @@ test.describe("booking a table", () => {
   test("time slots can be chosen with the keyboard", async ({ page }) => {
     await page.goto("/#book");
     const panel = page.locator("#book");
-    await chooseDate(page, /November 27/);
+    await chooseDate(page, bookingDay(1));
     await panel.getByRole("button", { name: "Find a table" }).click();
     const radios = panel.getByRole("radio");
     await expect(radios.first()).toBeVisible();

@@ -178,3 +178,49 @@ export function assertValidHoldRequest(
     throw new BookingRequestError(`Invalid time "${request.time}".`);
   }
 }
+
+/**
+ * Turns untrusted input (e.g. a Server Action argument) into a search
+ * request. Only checks types and copies known fields; call
+ * {@link assertValidRequest} for the booking rules.
+ *
+ * @throws {BookingRequestError} if the input isn't an object with a known
+ *   `locationId`, a string `date` and a numeric `partySize`.
+ */
+export function parseAvailabilityRequest(input: unknown): AvailabilityRequest {
+  const fields = toRecord(input);
+  const locationId = parseLocationId(fields.get("locationId"));
+  const date = fields.get("date");
+  const partySize = fields.get("partySize");
+  if (
+    !locationId ||
+    typeof date !== "string" ||
+    typeof partySize !== "number"
+  ) {
+    throw new BookingRequestError("Invalid booking request.");
+  }
+  return { locationId, date, partySize };
+}
+
+/**
+ * {@link parseAvailabilityRequest} plus a string `time`. Call
+ * {@link assertValidHoldRequest} for the booking rules.
+ *
+ * @throws {BookingRequestError} if any field is missing or has the wrong type.
+ */
+export function parseHoldRequest(input: unknown): HoldRequest {
+  const request = parseAvailabilityRequest(input);
+  const time = toRecord(input).get("time");
+  if (typeof time !== "string") {
+    throw new BookingRequestError("Invalid booking request.");
+  }
+  return { ...request, time };
+}
+
+/** Reads an untrusted object's own fields, each typed `unknown`. */
+function toRecord(input: unknown): Map<string, unknown> {
+  if (typeof input !== "object" || input === null) {
+    throw new BookingRequestError("Invalid booking request.");
+  }
+  return new Map(Object.entries(input));
+}

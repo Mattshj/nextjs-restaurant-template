@@ -4,7 +4,7 @@
 
 Website and booking platform for **Hearthwick**, a fictional multi-location restaurant group: a concept project by MapleCatch Solutions. It is a portfolio piece, so code quality, tests and git history are part of the deliverable.
 
-The long-term goal is real engineering depth: a booking engine that handles many concurrent users, a host dashboard, CRM and analytics. See [docs/architecture/c4.md](docs/architecture/c4.md) for the target architecture. Today the project has the foundation and the homepage UI, with no backend: booking availability comes from typed mock data.
+The long-term goal is real engineering depth: a booking engine that handles many concurrent users, a host dashboard, CRM and analytics. See [docs/architecture/c4.md](docs/architecture/c4.md) for the target architecture. Today the project has the foundation, the homepage UI and live availability: the booking form calls Server Actions that read PostgreSQL.
 
 ## Stack and commands
 
@@ -37,9 +37,9 @@ components/ui/       shadcn components, restyled to Hearthwick
 components/          Shared layout pieces (SiteHeader, SiteFooter, SectionHeader)
 features/<feature>/  Feature compositions, e.g. features/booking, features/home
 lib/                 Utilities (cn), shared types and static content
-lib/mock/            Typed mock data behind interfaces that a real API replaces later
-lib/availability.ts  The one place that picks the availability service (mock today)
-lib/db/              Drizzle schema, client and seed data
+lib/mock/            In-memory availability service for unit tests and demos without a database
+lib/availability.ts  The one place that picks the availability service (server-only)
+lib/db/              Drizzle schema, client, seed data and the database availability service
 drizzle/             Generated SQL migrations (never edited by hand)
 scripts/             Database scripts run with tsx (migrate, seed)
 tests/integration/   Integration test setup; the test database must end in "_test"
@@ -100,7 +100,8 @@ The approved homepage design is [docs/design-reference/homepage-design-reference
 - Accessibility: semantic HTML, a label on every input, visible focus, full keyboard support, WCAG AA contrast, `prefers-reduced-motion` respected.
 - Responsive and mobile-first; check at 375px, 768px and 1440px.
 - **Don't invent content.** Keep `[PRICE]`, `[ADDRESS]` and photo placeholders until real content is provided. No real people's names, photos, phone numbers or addresses.
-- Mock data lives in `lib/mock/` behind a typed interface (`AvailabilityService` in `lib/types.ts`), so swapping in the real API changes `lib/availability.ts`, not the UI. Booking rules (party size, booking window, hold length) live in `lib/booking.ts`.
+- Availability sits behind a typed interface (`AvailabilityService` in `lib/types.ts`). On the server, `lib/availability.ts` picks the PostgreSQL service (`lib/db/availability.ts`) or the mock (`AVAILABILITY_SOURCE=mock`). In the browser, the booking form reaches it through the Server Actions in `features/booking/actions.ts`, so the UI never changes when the source does. Booking rules (party size, booking window, hold length, same-day notice) live in `lib/booking.ts`.
+- Server Actions take `unknown` arguments, parse them with the helpers in `lib/booking.ts`, and return expected failures as values (`ActionResult`), because production builds hide thrown error messages.
 - State that belongs in the URL (e.g. the booking location, `?location=`) is read with `useSearchParams` inside `<Suspense>`, so the rest of the page stays prerendered.
 - Tests are colocated as `*.test.ts(x)` and query by role, label or text.
 - Database rules live in the schema as constraints (checks, composite foreign keys), not only in application code, and each one has an integration test. Schema changes go through `pnpm db:generate`; never edit files in `drizzle/`.

@@ -8,6 +8,8 @@ import {
   formatTime,
   minutesOfDay,
   minutesToTime,
+  parseAvailabilityRequest,
+  parseHoldRequest,
   parseIsoDate,
   parseLocationId,
   toIsoDate,
@@ -185,5 +187,39 @@ describe("assertValidHoldRequest", () => {
         today,
       ),
     ).toThrow(BookingRequestError);
+  });
+});
+
+describe("parseAvailabilityRequest", () => {
+  it("copies only the known fields", () => {
+    expect(
+      parseAvailabilityRequest({ ...validRequest, tableId: "T1" }),
+    ).toEqual(validRequest);
+  });
+
+  it.each([
+    ["null", null],
+    ["a string", "downtown"],
+    ["an unknown location", { ...validRequest, locationId: "nowhere" }],
+    ["a missing date", { locationId: "downtown", partySize: 2 }],
+    ["a numeric date", { ...validRequest, date: 20261126 }],
+    ["a party size sent as text", { ...validRequest, partySize: "2" }],
+  ])("rejects %s", (_, input) => {
+    expect(() => parseAvailabilityRequest(input)).toThrow(BookingRequestError);
+  });
+});
+
+describe("parseHoldRequest", () => {
+  it("adds the start time", () => {
+    expect(parseHoldRequest({ ...validRequest, time: "19:00" })).toEqual({
+      ...validRequest,
+      time: "19:00",
+    });
+  });
+
+  it.each([[undefined], [1900]])("rejects the time %j", (time) => {
+    expect(() => parseHoldRequest({ ...validRequest, time })).toThrow(
+      BookingRequestError,
+    );
   });
 });
