@@ -1,0 +1,134 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  date,
+  foreignKey,
+  index,
+  pgEnum,
+  pgTable,
+  smallint,
+  text,
+  time,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+/**
+ * Database schema for the booking engine. Migrations in `drizzle/` are
+ * generated from this file with `pnpm db:generate`; never edit them by hand.
+ */
+
+/** A Hearthwick restaurant. `id` matches `LocationId` in lib/types.ts. */
+export const locations = pgTable("locations", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  summary: text("summary").notNull(),
+});
+
+/** A physical table that can be booked, with the most guests it seats. */
+export const diningTables = pgTable(
+  "dining_tables",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    locationId: text("location_id")
+      .notNull()
+      .references(() => locations.id),
+    /** Name staff use on the floor, e.g. "T4". Unique per location. */
+    label: text("label").notNull(),
+    seats: smallint("seats").notNull(),
+  },
+  (table) => [
+    unique("dining_tables_location_label_unique").on(
+      table.locationId,
+      table.label,
+    ),
+    // Target of the bookings composite foreign key below.
+    unique("dining_tables_id_location_unique").on(table.id, table.locationId),
+    check("dining_tables_seats_range", sql`${table.seats} between 1 and 12`),
+  ],
+);
+
+/**
+ * Start times a location offers on a given weekday. A weekday with no rows
+ * means the location is closed that day.
+ */
+export const serviceTimes = pgTable(
+  "service_times",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    locationId: text("location_id")
+      .notNull()
+      .references(() => locations.id),
+    /** ISO weekday: 1 = Monday … 7 = Sunday (Postgres `extract(isodow …)`). */
+    weekday: smallint("weekday").notNull(),
+    startTime: time("start_time").notNull(),
+  },
+  (table) => [
+    unique("service_times_location_weekday_start_unique").on(
+      table.locationId,
+      table.weekday,
+      table.startTime,
+    ),
+    check("service_times_weekday_range", sql`${table.weekday} between 1 and 7`),
+  ],
+);
+
+export const bookingStatus = pgEnum("booking_status", [
+  "held",
+  "confirmed",
+  "cancelled",
+]);
+
+/**
+ * A table reserved for a party. A short-lived hold is a booking with status
+ * `held` and an expiry time, so holds and confirmed bookings share one table
+ * and one set of constraints.
+ */
+export const bookings = pgTable(
+  "bookings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    locationId: text("location_id")
+      .notNull()
+      .references(() => locations.id),
+    tableId: uuid("table_id").notNull(),
+    serviceDate: date("service_date").notNull(),
+    startTime: time("start_time").notNull(),
+    endTime: time("end_time").notNull(),
+    partySize: smallint("party_size").notNull(),
+    status: bookingStatus("status").notNull(),
+    holdExpiresAt: timestamp("hold_expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    // Composite key: the table must belong to the booking's location, so a
+    // Downtown booking can never point at a Riverside table.
+    foreignKey({
+      name: "bookings_table_location_fk",
+      columns: [table.tableId, table.locationId],
+      foreignColumns: [diningTables.id, diningTables.locationId],
+    }),
+    index("bookings_location_date_idx").on(table.locationId, table.serviceDate),
+    check(
+      "bookings_party_size_range",
+      sql`${table.partySize} between 1 and 12`,
+    ),
+    // Assumes every seating ends before midnight; revisit if late seatings
+    // ever cross into the next day.
+    check("bookings_time_order", sql`${table.endTime} > ${table.startTime}`),
+    // Holds must expire; other statuses must not carry an expiry.
+    check(
+      "bookings_hold_expiry",
+      sql`(${table.status} = 'held') = (${table.holdExpiresAt} is not null)`,
+    ),
+  ],
+);
+
+export type Location = typeof locations.$inferSelect;
+export type DiningTable = typeof diningTables.$inferSelect;
+export type ServiceTime = typeof serviceTimes.$inferSelect;
+export type Booking = typeof bookings.$inferSelect;
+export type NewBooking = typeof bookings.$inferInsert;

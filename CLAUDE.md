@@ -11,17 +11,21 @@ The long-term goal is real engineering depth: a booking engine that handles many
 - Next.js 16 (App Router, Cache Components, Partial Prefetching), React 19, TypeScript strict
 - Tailwind CSS v4 (CSS-first config in `app/globals.css`), shadcn/ui (Radix base)
 - Node 24 LTS (`.nvmrc`), pnpm (version pinned in `package.json`)
-- Vitest + React Testing Library (unit and component tests), Playwright (`e2e/`, smoke tests)
+- PostgreSQL 16 with Drizzle ORM (`lib/db/`), SQL migrations in `drizzle/`
+- Vitest + React Testing Library (unit and component tests), Vitest integration tests against a real test database (`*.integration.test.ts`), Playwright (`e2e/`, smoke tests)
 
-| Task       | Command                             |
-| ---------- | ----------------------------------- |
-| Dev server | `pnpm dev`                          |
-| Lint       | `pnpm lint`                         |
-| Format     | `pnpm format` / `pnpm format:check` |
-| Typecheck  | `pnpm exec tsc --noEmit`            |
-| Unit tests | `pnpm test`                         |
-| E2E tests  | `pnpm build && pnpm test:e2e`       |
-| Build      | `pnpm build`                        |
+| Task              | Command                                               |
+| ----------------- | ----------------------------------------------------- |
+| Dev server        | `pnpm dev`                                            |
+| Lint              | `pnpm lint`                                           |
+| Format            | `pnpm format` / `pnpm format:check`                   |
+| Typecheck         | `pnpm exec tsc --noEmit`                              |
+| Unit tests        | `pnpm test`                                           |
+| Integration tests | `pnpm test:integration` (needs `TEST_DATABASE_URL`)   |
+| DB migrations     | `pnpm db:generate --name <change>`, `pnpm db:migrate` |
+| Seed data         | `pnpm db:seed`                                        |
+| E2E tests         | `pnpm build && pnpm test:e2e`                         |
+| Build             | `pnpm build`                                          |
 
 Run lint, typecheck, tests and format check before every commit.
 
@@ -35,6 +39,10 @@ features/<feature>/  Feature compositions, e.g. features/booking, features/home
 lib/                 Utilities (cn), shared types and static content
 lib/mock/            Typed mock data behind interfaces that a real API replaces later
 lib/availability.ts  The one place that picks the availability service (mock today)
+lib/db/              Drizzle schema, client and seed data
+drizzle/             Generated SQL migrations (never edited by hand)
+scripts/             Database scripts run with tsx (migrate, seed)
+tests/integration/   Integration test setup; the test database must end in "_test"
 e2e/                 Playwright tests
 docs/                Architecture (C4) and the approved design reference
 ```
@@ -95,4 +103,5 @@ The approved homepage design is [docs/design-reference/homepage-design-reference
 - Mock data lives in `lib/mock/` behind a typed interface (`AvailabilityService` in `lib/types.ts`), so swapping in the real API changes `lib/availability.ts`, not the UI. Booking rules (party size, booking window, hold length) live in `lib/booking.ts`.
 - State that belongs in the URL (e.g. the booking location, `?location=`) is read with `useSearchParams` inside `<Suspense>`, so the rest of the page stays prerendered.
 - Tests are colocated as `*.test.ts(x)` and query by role, label or text.
+- Database rules live in the schema as constraints (checks, composite foreign keys), not only in application code, and each one has an integration test. Schema changes go through `pnpm db:generate`; never edit files in `drizzle/`.
 - SEO: every route exports `metadata` (title, description, canonical); add new routes to `app/sitemap.ts`. Absolute URLs come from `SITE_URL` via `lib/seo.ts`. Structured data never contains placeholder content such as `[ADDRESS]`: omit the field until real data exists.

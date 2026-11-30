@@ -1,0 +1,30 @@
+import { sql } from "drizzle-orm";
+
+import { createDb, getDatabaseUrl } from "@/lib/db/client";
+
+/**
+ * Refuses to touch a database whose name doesn't end in `_test`, so a
+ * misconfigured TEST_DATABASE_URL can't wipe development data.
+ */
+export function assertTestDatabase(url: string) {
+  const name = new URL(url).pathname.slice(1);
+  if (!name.endsWith("_test")) {
+    throw new Error(
+      `TEST_DATABASE_URL must point at a database ending in "_test" (got "${name}").`,
+    );
+  }
+}
+
+/** Connects to the test database, with Postgres notices silenced. */
+export function connectTestDb() {
+  const url = getDatabaseUrl("TEST_DATABASE_URL");
+  assertTestDatabase(url);
+  return createDb(url, { onnotice: () => {} });
+}
+
+/** Empties every table, keeping the schema. */
+export async function truncateAll(db: ReturnType<typeof connectTestDb>["db"]) {
+  await db.execute(
+    sql`truncate bookings, service_times, dining_tables, locations restart identity cascade`,
+  );
+}
