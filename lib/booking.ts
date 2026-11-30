@@ -1,7 +1,7 @@
 import { addDays, format, isValid, parse } from "date-fns";
 
 import { locations } from "@/lib/data/locations";
-import type { AvailabilityRequest, LocationId } from "@/lib/types";
+import type { AvailabilityRequest, HoldRequest, LocationId } from "@/lib/types";
 
 /** Smallest and largest party the online booking accepts; larger groups use private dining. */
 export const PARTY_SIZE_MIN = 1;
@@ -20,6 +20,9 @@ export const SERVICE_TIMES = [
   "20:15",
   "21:00",
 ] as const;
+
+/** Same-day bookings need this much notice, so the kitchen can prepare. */
+export const SAME_DAY_LEAD_MINUTES = 30;
 
 /** How many days ahead guests can book. */
 export const BOOKING_WINDOW_DAYS = 60;
@@ -61,6 +64,45 @@ export function parseIsoDate(value: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const date = parse(value, "yyyy-MM-dd", new Date(0));
   return isValid(date) ? date : null;
+}
+
+/** Minutes since midnight for an `HH:mm` (or `HH:mm:ss`) time, e.g. `"19:30"` → `1170`. */
+export function minutesOfDay(time: string): number {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
+/** Formats minutes since midnight as `HH:mm`, e.g. `1170` → `"19:30"`. */
+export function minutesToTime(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  return `${String(hours).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+/**
+ * The wall-clock date and time at an instant in a timezone, e.g. what
+ * "today" and "now" mean for a restaurant, whatever the server's own zone.
+ *
+ * @param timeZone - IANA name, e.g. `"Europe/London"`.
+ * @returns `date` as `YYYY-MM-DD` and `minutes` since local midnight.
+ * @throws {RangeError} if the timezone is unknown.
+ */
+export function zonedNow(now: Date, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value ?? "";
+
+  return {
+    date: `${part("year")}-${part("month")}-${part("day")}`,
+    minutes: Number(part("hour")) * 60 + Number(part("minute")),
+  };
 }
 
 /** Formats a 24-hour `HH:mm` time for display, e.g. `"19:00"` → `"7:00 pm"`. */
@@ -117,5 +159,22 @@ export function assertValidRequest(
     throw new BookingRequestError(
       `Bookings open ${BOOKING_WINDOW_DAYS} days ahead.`,
     );
+  }
+}
+
+/**
+ * {@link assertValidRequest} plus a check that the start time is a real
+ * 24-hour `HH:mm` time.
+ *
+ * @throws {BookingRequestError} for any rule `assertValidRequest` enforces,
+ *   or a malformed time such as `"7pm"` or `"25:00"`.
+ */
+export function assertValidHoldRequest(
+  request: HoldRequest,
+  today: string,
+): void {
+  assertValidRequest(request, today);
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(request.time)) {
+    throw new BookingRequestError(`Invalid time "${request.time}".`);
   }
 }

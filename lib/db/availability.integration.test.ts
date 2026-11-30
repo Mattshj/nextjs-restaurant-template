@@ -1,0 +1,256 @@
+import { randomUUID } from "node:crypto";
+
+import { and, eq } from "drizzle-orm";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
+
+import {
+  BookingRequestError,
+  SERVICE_TIMES,
+  SlotUnavailableError,
+} from "@/lib/booking";
+import type { HoldRequest, LocationId } from "@/lib/types";
+import { connectTestDb, truncateAll } from "@/tests/integration/db";
+
+import { createDatabaseAvailabilityService } from "./availability";
+import { bookings, diningTables, locations } from "./schema";
+import { seed } from "./seed";
+
+const { db, close } = connectTestDb();
+
+// Tuesday 1 December 2026, noon in Toronto (17:00 UTC).
+const NOON = new Date("2026-12-01T17:00:00Z");
+const FRIDAY = "2026-12-04";
+const MONDAY = "2026-12-07";
+
+function serviceAt(now: Date) {
+  return createDatabaseAvailabilityService(db, { now: () => now });
+}
+
+const service = serviceAt(NOON);
+
+async function times(
+  locationId: LocationId,
+  partySize: number,
+  date = FRIDAY,
+  at = service,
+) {
+  const slots = await at.getAvailability({ locationId, date, partySize });
+  return slots.map((slot) => slot.time);
+}
+
+async function bookTable(
+  locationId: LocationId,
+  seats: number,
+  status: "confirmed" | "cancelled",
+) {
+  const [table] = await db
+    .select()
+    .from(diningTables)
+    .where(
+      and(
+        eq(diningTables.locationId, locationId),
+        eq(diningTables.seats, seats),
+      ),
+    )
+    .limit(1);
+  await db.insert(bookings).values({
+    locationId,
+    tableId: table.id,
+    serviceDate: FRIDAY,
+    startTime: "19:00",
+    endTime: "21:00",
+    partySize: seats,
+    status,
+  });
+}
+
+const largeParty: HoldRequest = {
+  locationId: "old-town",
+  date: FRIDAY,
+  partySize: 10,
+  time: "19:00",
+};
+
+beforeAll(async () => {
+  await truncateAll(db);
+  await seed(db);
+  // A fixed zone keeps "today" independent of the machine running the tests.
+  await db.update(locations).set({ timezone: "America/Toronto" });
+});
+
+afterAll(async () => {
+  await close();
+});
+
+beforeEach(async () => {
+  await db.delete(bookings);
+});
+
+afterEach(async () => {
+  await db.update(locations).set({ seatingMinutes: 120 });
+});
+
+describe("getAvailability", () => {
+  it("offers every service time when the room is empty", async () => {
+    expect(await times("downtown", 2)).toEqual([...SERVICE_TIMES]);
+  });
+
+  it("offers nothing at Old Town on Mondays", async () => {
+    expect(await times("old-town", 2, MONDAY)).toEqual([]);
+  });
+
+  it("only offers parties of 9–12 a table at Old Town", async () => {
+    expect(await times("downtown", 10)).toEqual([]);
+    expect(await times("old-town", 10)).toEqual([...SERVICE_TIMES]);
+  });
+
+  it("hides start times whose seating overlaps a confirmed booking", async () => {
+    // The only 12-seat table is booked 19:00–21:00; seatings last 2 hours.
+    await bookTable("old-town", 12, "confirmed");
+
+    expect(await times("old-town", 10)).toEqual(["21:00"]);
+    expect(await times("old-town", 2)).toEqual([...SERVICE_TIMES]);
+  });
+
+  it("ignores cancelled bookings", async () => {
+    await bookTable("old-town", 12, "cancelled");
+
+    expect(await times("old-town", 10)).toEqual([...SERVICE_TIMES]);
+  });
+
+  it("applies same-day notice in the location's timezone", async () => {
+    // 18:20 in Toronto: 30 minutes' notice rules out 18:45.
+    const evening = serviceAt(new Date("2026-12-01T23:20:00Z"));
+
+    expect(await times("downtown", 2, "2026-12-01", evening)).toEqual([
+      "19:00",
+      "19:30",
+      "20:15",
+      "21:00",
+    ]);
+  });
+
+  it("treats the location's date as today, not the server's", async () => {
+    // Already 1 December in UTC, still 30 November in Toronto.
+    const lateNight = serviceAt(new Date("2026-12-01T04:30:00Z"));
+
+    expect(await times("downtown", 2, "2026-11-30", lateNight)).toEqual([]);
+  });
+
+  it("drops start times whose seating can't end by midnight", async () => {
+    await db
+      .update(locations)
+      .set({ seatingMinutes: 200 })
+      .where(eq(locations.id, "downtown"));
+
+    expect(await times("downtown", 2)).not.toContain("21:00");
+    expect(await times("downtown", 2)).toContain("20:15");
+  });
+
+  it("rejects past dates and dates beyond the booking window", async () => {
+    await expect(times("downtown", 2, "2026-11-30")).rejects.toThrow(
+      BookingRequestError,
+    );
+    await expect(times("downtown", 2, "2027-02-01")).rejects.toThrow(
+      BookingRequestError,
+    );
+  });
+});
+
+describe("holdTable", () => {
+  it("holds the smallest free table that seats the party", async () => {
+    const hold = await service.holdTable({
+      locationId: "downtown",
+      date: FRIDAY,
+      partySize: 3,
+      time: "19:00",
+    });
+
+    const [row] = await db
+      .select({
+        seats: diningTables.seats,
+        status: bookings.status,
+        endTime: bookings.endTime,
+        holdExpiresAt: bookings.holdExpiresAt,
+      })
+      .from(bookings)
+      .innerJoin(diningTables, eq(bookings.tableId, diningTables.id))
+      .where(eq(bookings.id, hold.id));
+    expect(row).toEqual({
+      seats: 4,
+      status: "held",
+      endTime: "21:00:00",
+      holdExpiresAt: new Date("2026-12-01T17:10:00Z"),
+    });
+    expect(hold.expiresAt).toEqual(new Date("2026-12-01T17:10:00Z"));
+  });
+
+  it("blocks the slot for other guests until the hold expires", async () => {
+    await service.holdTable(largeParty);
+
+    expect(await times("old-town", 10)).toEqual(["21:00"]);
+    await expect(service.holdTable(largeParty)).rejects.toThrow(
+      SlotUnavailableError,
+    );
+
+    const later = serviceAt(new Date("2026-12-01T17:11:00Z"));
+    expect(await times("old-town", 10, FRIDAY, later)).toContain("19:00");
+  });
+
+  it("refuses a time the location doesn't offer that day", async () => {
+    await expect(
+      service.holdTable({ ...largeParty, time: "19:15" }),
+    ).rejects.toThrow(SlotUnavailableError);
+    await expect(
+      service.holdTable({ ...largeParty, date: MONDAY }),
+    ).rejects.toThrow(SlotUnavailableError);
+  });
+
+  it("refuses a same-day time inside the notice period", async () => {
+    const evening = serviceAt(new Date("2026-12-01T23:20:00Z"));
+
+    await expect(
+      evening.holdTable({
+        locationId: "downtown",
+        date: "2026-12-01",
+        partySize: 2,
+        time: "18:45",
+      }),
+    ).rejects.toThrow(SlotUnavailableError);
+  });
+
+  it("rejects a malformed time", async () => {
+    await expect(
+      service.holdTable({ ...largeParty, time: "7pm" }),
+    ).rejects.toThrow(BookingRequestError);
+  });
+});
+
+describe("releaseHold", () => {
+  it("frees the table straight away", async () => {
+    const hold = await service.holdTable(largeParty);
+
+    await service.releaseHold(hold.id);
+
+    expect(await times("old-town", 10)).toContain("19:00");
+  });
+
+  it("ignores unknown ids, malformed ids and confirmed bookings", async () => {
+    await bookTable("old-town", 12, "confirmed");
+    const [booking] = await db.select({ id: bookings.id }).from(bookings);
+
+    await service.releaseHold(randomUUID());
+    await service.releaseHold("hold-1");
+    await service.releaseHold(booking.id);
+
+    expect(await db.$count(bookings)).toBe(1);
+  });
+});

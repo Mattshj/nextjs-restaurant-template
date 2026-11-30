@@ -2,9 +2,12 @@ import { getDay } from "date-fns";
 
 import {
   HOLD_MINUTES,
+  SAME_DAY_LEAD_MINUTES,
   SERVICE_TIMES,
   SlotUnavailableError,
+  assertValidHoldRequest,
   assertValidRequest,
+  minutesOfDay,
   parseIsoDate,
   toIsoDate,
 } from "@/lib/booking";
@@ -15,9 +18,6 @@ import type {
   TableHold,
   TimeSlot,
 } from "@/lib/types";
-
-/** Same-day bookings need this much notice, so the kitchen can prepare. */
-const SAME_DAY_LEAD_MINUTES = 30;
 
 type MockAvailabilityOptions = {
   /** Clock for "today" and same-day cut-offs. Defaults to the real time. */
@@ -63,7 +63,7 @@ export function createMockAvailabilityService({
   async function holdTable(request: HoldRequest): Promise<TableHold> {
     await wait(delayMs);
     const current = now();
-    assertValidRequest(request, toIsoDate(current));
+    assertValidHoldRequest(request, toIsoDate(current));
     if (
       !openTimes(request, current).includes(request.time) ||
       isHeld(request, current)
@@ -127,11 +127,6 @@ function openTimes(request: AvailabilityRequest, now: Date): string[] {
   return SERVICE_TIMES.filter(
     (time, index) => !taken.has(index) && minutesOfDay(time) >= earliest,
   );
-}
-
-function minutesOfDay(time: string): number {
-  const [hours, minutes] = time.split(":").map(Number);
-  return hours * 60 + minutes;
 }
 
 /** FNV-1a: a small, stable string hash used as a seed. */
