@@ -20,11 +20,31 @@ import {
  */
 
 /** A Hearthwick restaurant. `id` matches `LocationId` in lib/types.ts. */
-export const locations = pgTable("locations", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  summary: text("summary").notNull(),
-});
+export const locations = pgTable(
+  "locations",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    summary: text("summary").notNull(),
+    /**
+     * IANA timezone, e.g. "Europe/London". Decides the room's "today" and
+     * same-day cut-offs. Defaults to UTC only so the column can be added to
+     * existing rows; the seed sets it.
+     */
+    timezone: text("timezone").notNull().default("UTC"),
+    /**
+     * How long a table stays with one party, so the next booking on it can
+     * start. 120 is a placeholder until the restaurants give real figures.
+     */
+    seatingMinutes: smallint("seating_minutes").notNull().default(120),
+  },
+  (table) => [
+    check(
+      "locations_seating_minutes_range",
+      sql`${table.seatingMinutes} between 30 and 240`,
+    ),
+  ],
+);
 
 /** A physical table that can be booked, with the most guests it seats. */
 export const diningTables = pgTable(
