@@ -58,8 +58,8 @@ export type TableHold = {
 
 /**
  * Source of table availability. The booking UI depends only on this type,
- * so the mock in `lib/mock/` can be replaced by real API calls without
- * changing any component.
+ * so the PostgreSQL service, the in-memory mock and the Server Action
+ * adapter the browser uses are interchangeable.
  */
 export type AvailabilityService = {
   /** Open start times for the request, earliest first. Empty when fully booked. */

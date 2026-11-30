@@ -1,3 +1,5 @@
+import { sql } from "drizzle-orm";
+
 import { SERVICE_TIMES } from "@/lib/booking";
 import { locations as siteLocations } from "@/lib/data/locations";
 import type { LocationId } from "@/lib/types";
@@ -42,17 +44,36 @@ const openWeekdays: Record<LocationId, number[]> = {
 };
 
 /**
+ * Every location's timezone. A placeholder until real addresses exist: the
+ * seeding machine's zone keeps local demos in step with the browser's date.
+ */
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/**
  * Loads locations, tables and service times. Safe to run repeatedly:
- * existing rows are left as they are, so it never touches bookings.
+ * locations are updated to match the website content, other existing rows
+ * are left as they are, and bookings are never touched.
  */
 export async function seed(db: Database) {
   await db.transaction(async (tx) => {
     await tx
       .insert(locations)
       .values(
-        siteLocations.map(({ id, name, summary }) => ({ id, name, summary })),
+        siteLocations.map(({ id, name, summary }) => ({
+          id,
+          name,
+          summary,
+          timezone,
+        })),
       )
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: locations.id,
+        set: {
+          name: sql`excluded.name`,
+          summary: sql`excluded.summary`,
+          timezone: sql`excluded.timezone`,
+        },
+      });
 
     await tx
       .insert(diningTables)

@@ -45,5 +45,9 @@ export default defineConfig({
     command: `pnpm start --port ${port}`,
     url: `http://localhost:${port}`,
     reuseExistingServer: !process.env.CI,
+    // Smoke tests use the in-memory availability mock, so they need no
+    // database and never leave holds in one. Integration tests cover the
+    // PostgreSQL service.
+    env: { AVAILABILITY_SOURCE: "mock" },
   },
 });

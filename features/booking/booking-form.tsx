@@ -20,7 +20,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { availabilityService } from "@/lib/availability";
 import {
   BOOKING_WINDOW_DAYS,
   BookingRequestError,
@@ -43,6 +42,7 @@ import type {
   TimeSlot,
 } from "@/lib/types";
 
+import { actionAvailabilityService } from "./action-service";
 import { GuestStepper } from "./guest-stepper";
 import { useTableHold } from "./use-table-hold";
 
@@ -56,7 +56,7 @@ type BookingFormProps = {
   locationId: LocationId;
   /** Called when the guest picks another location. Omit to make it read-only. */
   onLocationChange?: (locationId: LocationId) => void;
-  /** Availability source; tests inject their own. */
+  /** Availability source: Server Actions by default; tests inject their own. */
   service?: AvailabilityService;
 };
 
@@ -74,7 +74,7 @@ const labelClass = "text-sm font-semibold text-muted-on-graphite";
 export function BookingForm({
   locationId,
   onLocationChange,
-  service = availabilityService,
+  service = actionAvailabilityService,
 }: BookingFormProps) {
   const [date, setDate] = useState<Date>();
   const [calendarOpen, setCalendarOpen] = useState(false);

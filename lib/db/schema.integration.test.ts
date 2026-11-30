@@ -146,6 +146,17 @@ describe("schema constraints", () => {
     ).rejects.toThrow();
   });
 
+  it("keeps seatings between 30 minutes and 4 hours", async () => {
+    for (const seatingMinutes of [29, 241]) {
+      await expect(
+        db
+          .update(locations)
+          .set({ seatingMinutes })
+          .where(eq(locations.id, "downtown")),
+      ).rejects.toThrow();
+    }
+  });
+
   it("rejects a table with more than 12 seats", async () => {
     await expect(
       db
