@@ -2,6 +2,7 @@ import { getDay } from "date-fns";
 
 import {
   HOLD_MINUTES,
+  SERVICE_TIMES,
   SlotUnavailableError,
   assertValidRequest,
   parseIsoDate,
@@ -14,17 +15,6 @@ import type {
   TableHold,
   TimeSlot,
 } from "@/lib/types";
-
-/** Start times offered each evening, matching the design reference. */
-const SERVICE_TIMES = [
-  "17:30",
-  "18:00",
-  "18:45",
-  "19:00",
-  "19:30",
-  "20:15",
-  "21:00",
-] as const;
 
 /** Same-day bookings need this much notice, so the kitchen can prepare. */
 const SAME_DAY_LEAD_MINUTES = 30;

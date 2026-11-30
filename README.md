@@ -40,23 +40,49 @@ Open [http://localhost:3000](http://localhost:3000) to see the site.
 
 Copy `.env.example` to `.env.local` for local overrides. In every deployed environment, set:
 
-| Variable   | Purpose                                                                                                                           |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `SITE_URL` | Public base URL, used for canonical links, Open Graph URLs, the sitemap and structured data. Defaults to `http://localhost:3000`. |
+| Variable            | Purpose                                                                                                                           |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `SITE_URL`          | Public base URL, used for canonical links, Open Graph URLs, the sitemap and structured data. Defaults to `http://localhost:3000`. |
+| `DATABASE_URL`      | PostgreSQL connection string for the app and the `db:*` scripts.                                                                  |
+| `TEST_DATABASE_URL` | Separate PostgreSQL database for integration tests. Its name must end in `_test`, because the test setup rebuilds its schema.     |
+
+### Database
+
+The booking engine uses PostgreSQL 16 with [Drizzle ORM](https://orm.drizzle.team). One-time local setup, as a Postgres superuser (replace the password):
+
+```sql
+CREATE ROLE hearthwick LOGIN PASSWORD 'change-me';
+CREATE DATABASE hearthwick OWNER hearthwick;
+CREATE DATABASE hearthwick_test OWNER hearthwick;
+```
+
+Put both connection strings in `.env.local`, then:
+
+```bash
+pnpm db:migrate         # apply migrations to DATABASE_URL
+pnpm db:seed            # load locations, tables and service times
+pnpm test:integration   # rebuilds the test database and runs integration tests
+```
+
+After changing `lib/db/schema.ts`, run `pnpm db:generate --name <change>` and commit the new SQL file in `drizzle/`.
 
 ## Scripts
 
-| Command             | What it does                                                                                                                        |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`          | Start the development server                                                                                                        |
-| `pnpm build`        | Create an optimised production build                                                                                                |
-| `pnpm start`        | Serve the production build                                                                                                          |
-| `pnpm lint`         | Lint the project with ESLint                                                                                                        |
-| `pnpm format`       | Format all files with Prettier                                                                                                      |
-| `pnpm format:check` | Check formatting without writing                                                                                                    |
-| `pnpm test`         | Run the unit tests once with Vitest                                                                                                 |
-| `pnpm test:watch`   | Run the unit tests in watch mode                                                                                                    |
-| `pnpm test:e2e`     | Run Playwright smoke tests against a production build (run `pnpm build` first; first time: `pnpm exec playwright install chromium`) |
+| Command                 | What it does                                                                                                                        |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`              | Start the development server                                                                                                        |
+| `pnpm build`            | Create an optimised production build                                                                                                |
+| `pnpm start`            | Serve the production build                                                                                                          |
+| `pnpm lint`             | Lint the project with ESLint                                                                                                        |
+| `pnpm format`           | Format all files with Prettier                                                                                                      |
+| `pnpm format:check`     | Check formatting without writing                                                                                                    |
+| `pnpm test`             | Run the unit tests once with Vitest                                                                                                 |
+| `pnpm test:watch`       | Run the unit tests in watch mode                                                                                                    |
+| `pnpm test:integration` | Run integration tests against `TEST_DATABASE_URL`                                                                                   |
+| `pnpm db:generate`      | Generate a SQL migration from `lib/db/schema.ts`                                                                                    |
+| `pnpm db:migrate`       | Apply migrations (`--test` for the test database)                                                                                   |
+| `pnpm db:seed`          | Load development data                                                                                                               |
+| `pnpm test:e2e`         | Run Playwright smoke tests against a production build (run `pnpm build` first; first time: `pnpm exec playwright install chromium`) |
 
 ## Project structure
 
@@ -67,6 +93,10 @@ components/       Shared layout pieces (header, footer, section header)
 features/         Feature code: home sections, booking panel
 lib/              Types, content, booking rules and utilities
 lib/mock/         Mock availability service (replaced by the real API later)
+lib/db/           Database schema, client and seed data (Drizzle)
+drizzle/          Generated SQL migrations
+scripts/          Database scripts (migrate, seed)
+tests/integration/ Integration test setup (test database)
 e2e/              Playwright smoke tests
 docs/             Architecture (C4 diagrams) and the approved design reference
 public/           Static assets served as-is

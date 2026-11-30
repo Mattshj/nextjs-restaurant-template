@@ -12,6 +12,12 @@ export default defineConfig({
     setupFiles: ["./vitest.setup.ts"],
     // Only `*.test.*` files are unit tests; `*.spec.ts` files in `e2e/` belong to Playwright.
     include: ["**/*.test.{ts,tsx}"],
-    exclude: ["node_modules/**", ".next/**", "e2e/**"],
+    // Integration tests need a database; they run via vitest.integration.config.mts.
+    exclude: [
+      "node_modules/**",
+      ".next/**",
+      "e2e/**",
+      "**/*.integration.test.ts",
+    ],
   },
 });

@@ -1,0 +1,156 @@
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { locations as siteLocations } from "@/lib/data/locations";
+import { connectTestDb, truncateAll } from "@/tests/integration/db";
+
+import { bookings, diningTables, locations, serviceTimes } from "./schema";
+import { seed } from "./seed";
+
+const { db, close } = connectTestDb();
+
+beforeAll(async () => {
+  await truncateAll(db);
+  await seed(db);
+});
+
+afterAll(async () => {
+  await close();
+});
+
+beforeEach(async () => {
+  await db.delete(bookings);
+});
+
+async function tableAt(locationId: string) {
+  const [table] = await db
+    .select()
+    .from(diningTables)
+    .where(eq(diningTables.locationId, locationId))
+    .limit(1);
+  return table;
+}
+
+function bookingFor(table: { id: string; locationId: string }) {
+  return {
+    locationId: table.locationId,
+    tableId: table.id,
+    serviceDate: "2026-12-04",
+    startTime: "19:00",
+    endTime: "21:00",
+    partySize: 2,
+  };
+}
+
+describe("seed data", () => {
+  it("loads the same locations as the website content", async () => {
+    const rows = await db.select().from(locations).orderBy(locations.id);
+
+    expect(rows.map((row) => row.id).sort()).toEqual(
+      siteLocations.map((location) => location.id).sort(),
+    );
+  });
+
+  it("closes Old Town on Mondays and opens the others every day", async () => {
+    const oldTownMondays = await db
+      .select()
+      .from(serviceTimes)
+      .where(
+        and(
+          eq(serviceTimes.locationId, "old-town"),
+          eq(serviceTimes.weekday, 1),
+        ),
+      );
+    const downtownDays = await db
+      .selectDistinct({ weekday: serviceTimes.weekday })
+      .from(serviceTimes)
+      .where(eq(serviceTimes.locationId, "downtown"));
+
+    expect(oldTownMondays).toEqual([]);
+    expect(downtownDays).toHaveLength(7);
+  });
+
+  it("only seats parties of 9–12 at Old Town", async () => {
+    const largeTables = await db
+      .select({ locationId: diningTables.locationId })
+      .from(diningTables)
+      .where(eq(diningTables.seats, 12));
+
+    expect(largeTables).toEqual([{ locationId: "old-town" }]);
+  });
+
+  it("can be run again without duplicating anything", async () => {
+    const before = await db.$count(diningTables);
+
+    await seed(db);
+
+    expect(await db.$count(diningTables)).toBe(before);
+    expect(await db.$count(serviceTimes)).toBe(7 * 7 + 7 * 7 + 6 * 7);
+  });
+});
+
+describe("schema constraints", () => {
+  it("accepts a confirmed booking for a table at the same location", async () => {
+    const table = await tableAt("downtown");
+
+    await db
+      .insert(bookings)
+      .values({ ...bookingFor(table), status: "confirmed" });
+
+    expect(await db.$count(bookings)).toBe(1);
+  });
+
+  it("rejects a booking whose table belongs to another location", async () => {
+    const riversideTable = await tableAt("riverside");
+
+    await expect(
+      db.insert(bookings).values({
+        ...bookingFor(riversideTable),
+        locationId: "downtown",
+        status: "confirmed",
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("requires holds to expire, and only holds", async () => {
+    const table = await tableAt("downtown");
+
+    await expect(
+      db.insert(bookings).values({ ...bookingFor(table), status: "held" }),
+    ).rejects.toThrow();
+    await expect(
+      db.insert(bookings).values({
+        ...bookingFor(table),
+        status: "confirmed",
+        holdExpiresAt: new Date("2026-12-04T19:10:00Z"),
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("rejects party sizes outside 1–12 and seatings that end before they start", async () => {
+    const table = await tableAt("downtown");
+
+    await expect(
+      db.insert(bookings).values({
+        ...bookingFor(table),
+        partySize: 13,
+        status: "confirmed",
+      }),
+    ).rejects.toThrow();
+    await expect(
+      db.insert(bookings).values({
+        ...bookingFor(table),
+        endTime: "18:00",
+        status: "confirmed",
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("rejects a table with more than 12 seats", async () => {
+    await expect(
+      db
+        .insert(diningTables)
+        .values({ locationId: "downtown", label: "T99", seats: 13 }),
+    ).rejects.toThrow();
+  });
+});

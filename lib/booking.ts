@@ -10,6 +10,17 @@ export const PARTY_SIZE_MAX = 12;
 /** How long a chosen table is held while the guest completes the booking. */
 export const HOLD_MINUTES = 10;
 
+/** Start times offered each evening, matching the design reference. */
+export const SERVICE_TIMES = [
+  "17:30",
+  "18:00",
+  "18:45",
+  "19:00",
+  "19:30",
+  "20:15",
+  "21:00",
+] as const;
+
 /** How many days ahead guests can book. */
 export const BOOKING_WINDOW_DAYS = 60;
 
