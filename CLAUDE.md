@@ -14,20 +14,20 @@ The long-term goal is real engineering depth: a booking engine that handles many
 - PostgreSQL 16 with Drizzle ORM (`lib/db/`), SQL migrations in `drizzle/`
 - Vitest + React Testing Library (unit and component tests), Vitest integration tests against a real test database (`*.integration.test.ts`), Playwright (`e2e/`, smoke tests)
 
-| Task              | Command                                               |
-| ----------------- | ----------------------------------------------------- |
-| Dev server        | `pnpm dev`                                            |
-| Lint              | `pnpm lint`                                           |
-| Format            | `pnpm format` / `pnpm format:check`                   |
-| Typecheck         | `pnpm exec tsc --noEmit`                              |
-| Unit tests        | `pnpm test`                                           |
-| Integration tests | `pnpm test:integration` (needs `TEST_DATABASE_URL`)   |
-| DB migrations     | `pnpm db:generate --name <change>`, `pnpm db:migrate` |
-| Seed data         | `pnpm db:seed`                                        |
-| E2E tests         | `pnpm build && pnpm test:e2e`                         |
-| Build             | `pnpm build`                                          |
+| Task              | Command                                                |
+| ----------------- | ------------------------------------------------------ |
+| Dev server        | `pnpm dev`                                             |
+| Lint              | `pnpm lint`                                            |
+| Format            | `pnpm format` / `pnpm format:check`                    |
+| Typecheck         | `pnpm typecheck` (generates Next.js route types first) |
+| Unit tests        | `pnpm test`                                            |
+| Integration tests | `pnpm test:integration` (needs `TEST_DATABASE_URL`)    |
+| DB migrations     | `pnpm db:generate --name <change>`, `pnpm db:migrate`  |
+| Seed data         | `pnpm db:seed`                                         |
+| E2E tests         | `pnpm build && pnpm test:e2e`                          |
+| Build             | `pnpm build`                                           |
 
-Run lint, typecheck, tests and format check before every commit.
+Run lint, typecheck, tests and format check before every commit. CI (`.github/workflows/ci.yml`) runs the same checks, plus integration tests against PostgreSQL, build and e2e, on every pull request and on `main`.
 
 ## Folder structure
 
