@@ -205,6 +205,56 @@ describe("holdTable", () => {
     expect(await times("old-town", 10, FRIDAY, later)).toContain("19:00");
   });
 
+  it("reuses a table once its hold has expired", async () => {
+    const expired = await service.holdTable(largeParty);
+
+    const later = serviceAt(new Date("2026-12-01T17:11:00Z"));
+    const hold = await later.holdTable(largeParty);
+
+    const rows = await db.select({ id: bookings.id }).from(bookings);
+    expect(rows).toEqual([{ id: hold.id }]);
+    expect(hold.id).not.toBe(expired.id);
+  });
+
+  it("gives the last table to exactly one of many simultaneous guests", async () => {
+    // Old Town has one table for a party of 10.
+    const results = await Promise.allSettled(
+      Array.from({ length: 20 }, () => service.holdTable(largeParty)),
+    );
+
+    const won = results.filter((result) => result.status === "fulfilled");
+    const lost = results.flatMap((result) =>
+      result.status === "rejected" ? [result.reason] : [],
+    );
+    expect(won).toHaveLength(1);
+    expect(lost).toHaveLength(19);
+    for (const reason of lost) {
+      expect(reason).toBeInstanceOf(SlotUnavailableError);
+    }
+    expect(await db.$count(bookings)).toBe(1);
+  });
+
+  it("spreads simultaneous guests across every free table, once each", async () => {
+    // Downtown seats a party of 6 at two 6-seat tables and one 8-seat table.
+    const results = await Promise.allSettled(
+      Array.from({ length: 12 }, () =>
+        service.holdTable({
+          ...largeParty,
+          locationId: "downtown",
+          partySize: 6,
+        }),
+      ),
+    );
+
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(3);
+    const rows = await db
+      .select({ tableId: bookings.tableId, seats: diningTables.seats })
+      .from(bookings)
+      .innerJoin(diningTables, eq(bookings.tableId, diningTables.id));
+    expect(new Set(rows.map((row) => row.tableId)).size).toBe(3);
+    expect(rows.map((row) => row.seats).sort()).toEqual([6, 6, 8]);
+  });
+
   it("refuses a time the location doesn't offer that day", async () => {
     await expect(
       service.holdTable({ ...largeParty, time: "19:15" }),

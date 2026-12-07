@@ -7,11 +7,13 @@ import {
   gt,
   gte,
   lt,
+  lte,
   notExists,
   or,
   sql,
   type SQL,
 } from "drizzle-orm";
+import postgres from "postgres";
 
 import {
   BookingRequestError,
@@ -33,10 +35,19 @@ import type {
 } from "@/lib/types";
 
 import type { Database } from "./client";
-import { bookings, diningTables, locations, serviceTimes } from "./schema";
+import {
+  BOOKINGS_NO_OVERLAP,
+  bookings,
+  diningTables,
+  locations,
+  serviceTimes,
+} from "./schema";
 
 /** Last minute of the day: seatings must end by then (`bookings_time_order`). */
 const LAST_MINUTE = 24 * 60 - 1;
+
+/** PostgreSQL error code for a broken exclusion constraint. */
+const EXCLUSION_VIOLATION = "23P01";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -62,9 +73,8 @@ type DatabaseAvailabilityOptions = {
  *   location's timezone, not the server's.
  * - A hold takes the smallest free table that seats the party, keeping
  *   large tables for large groups.
- *
- * Two guests holding the last table at the same moment can both succeed
- * here; making that impossible is issue #15.
+ * - Concurrent holds can't double-book: {@link BOOKINGS_NO_OVERLAP} rejects
+ *   the loser's insert, which then tries the next free table.
  *
  * @param db - Drizzle client: the app's shared one or a test database.
  */
@@ -213,7 +223,7 @@ export function createDatabaseAvailabilityService(
       throw new SlotUnavailableError("That time is no longer available.");
     }
 
-    const [table] = await db
+    const candidates = await db
       .select({ id: diningTables.id })
       .from(diningTables)
       .where(
@@ -240,38 +250,69 @@ export function createDatabaseAvailabilityService(
           ),
         ),
       )
-      .orderBy(asc(diningTables.seats), asc(diningTables.label))
-      .limit(1);
-    if (!table) {
-      throw new SlotUnavailableError("That time is no longer available.");
-    }
+      .orderBy(asc(diningTables.seats), asc(diningTables.label));
 
+    const endTime = minutesToTime(start + seatingMinutes);
     const expiresAt = new Date(current.getTime() + HOLD_MINUTES * 60_000);
-    const [hold] = await db
-      .insert(bookings)
-      .values({
-        locationId: request.locationId,
-        tableId: table.id,
-        serviceDate: request.date,
-        startTime: request.time,
-        endTime: minutesToTime(start + seatingMinutes),
-        partySize: request.partySize,
-        status: "held",
-        holdExpiresAt: expiresAt,
-      })
-      .returning({ id: bookings.id });
 
-    return {
-      id: hold.id,
-      // Only the fields the guest asked for, never extra input.
-      request: {
-        locationId: request.locationId,
-        date: request.date,
-        partySize: request.partySize,
-        time: request.time,
-      },
-      expiresAt,
-    };
+    // The check above can be stale by the time we insert: another guest may
+    // take the same table in between. BOOKINGS_NO_OVERLAP makes the database
+    // the referee, so a lost race fails the insert and we try the next table.
+    for (const table of candidates) {
+      await clearExpiredHolds(
+        table.id,
+        request.date,
+        request.time,
+        endTime,
+        current,
+      );
+      try {
+        const [hold] = await db
+          .insert(bookings)
+          .values({
+            locationId: request.locationId,
+            tableId: table.id,
+            serviceDate: request.date,
+            startTime: request.time,
+            endTime,
+            partySize: request.partySize,
+            status: "held",
+            holdExpiresAt: expiresAt,
+          })
+          .returning({ id: bookings.id });
+        return toTableHold(hold.id, request, expiresAt);
+      } catch (error) {
+        if (!isOverlapConflict(error)) throw error;
+      }
+    }
+    throw new SlotUnavailableError("That time is no longer available.");
+  }
+
+  /**
+   * Deletes expired holds on a table that overlap `start`–`end`. They no
+   * longer block the table for guests, but {@link BOOKINGS_NO_OVERLAP}
+   * still counts them. Safe to race: deleting twice is harmless, and the
+   * constraint still decides who gets the table.
+   */
+  async function clearExpiredHolds(
+    tableId: string,
+    date: string,
+    start: string,
+    end: string,
+    current: Date,
+  ) {
+    await db
+      .delete(bookings)
+      .where(
+        and(
+          eq(bookings.tableId, tableId),
+          eq(bookings.serviceDate, date),
+          eq(bookings.status, "held"),
+          lte(bookings.holdExpiresAt, current),
+          lt(bookings.startTime, end),
+          gt(bookings.endTime, start),
+        ),
+      );
   }
 
   async function releaseHold(holdId: string): Promise<void> {
@@ -284,4 +325,43 @@ export function createDatabaseAvailabilityService(
   }
 
   return { getAvailability, holdTable, releaseHold };
+}
+
+function toTableHold(
+  id: string,
+  request: HoldRequest,
+  expiresAt: Date,
+): TableHold {
+  return {
+    id,
+    // Only the fields the guest asked for, never extra input.
+    request: {
+      locationId: request.locationId,
+      date: request.date,
+      partySize: request.partySize,
+      time: request.time,
+    },
+    expiresAt,
+  };
+}
+
+/**
+ * Whether a query failed on {@link BOOKINGS_NO_OVERLAP}: another request
+ * took the table first. Drizzle wraps driver errors, so this follows
+ * `cause` down to the PostgreSQL error.
+ */
+export function isOverlapConflict(error: unknown): boolean {
+  for (
+    let current: unknown = error;
+    current instanceof Error;
+    current = current.cause
+  ) {
+    if (current instanceof postgres.PostgresError) {
+      return (
+        current.code === EXCLUSION_VIOLATION &&
+        current.constraint_name === BOOKINGS_NO_OVERLAP
+      );
+    }
+  }
+  return false;
 }
