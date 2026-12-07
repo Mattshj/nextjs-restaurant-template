@@ -24,6 +24,22 @@ async function chooseDate(page: Page, day: Date) {
   await page.getByRole("button", { name: format(day, "PPPP") }).click();
 }
 
+/**
+ * Each test, and each retry, is its own guest. Every browser reaches the
+ * server from localhost, so without this they would all share one client's
+ * hold limits (lib/client-key.ts) and later tests would hit the cap on live
+ * holds. `next start` trusts X-Forwarded-For when the client sends it; each
+ * test gets a different IPv6 /64 from the documentation range.
+ */
+test.beforeEach(async ({ page }, testInfo) => {
+  let hash = 0;
+  for (const char of testInfo.testId) {
+    hash = (hash * 31 + char.charCodeAt(0)) & 0xffff;
+  }
+  const network = `2001:db8:${testInfo.retry.toString(16)}:${hash.toString(16)}`;
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": `${network}::1` });
+});
+
 test.describe("booking a table", () => {
   test("a guest finds open times and holds a table", async ({ page }) => {
     await page.goto("/#book");
