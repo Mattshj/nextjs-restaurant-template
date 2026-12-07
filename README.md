@@ -1,5 +1,7 @@
 # Hearthwick
 
+[![CI](https://github.com/Mattshj/nextjs-restaurant-template/actions/workflows/ci.yml/badge.svg)](https://github.com/Mattshj/nextjs-restaurant-template/actions/workflows/ci.yml)
+
 Website and booking platform for Hearthwick, a fictional multi-location restaurant group: a concept project by MapleCatch Solutions.
 
 The goal is to show real engineering depth behind a polished restaurant site: a booking engine that handles many users at once, a host dashboard, CRM and analytics. The current stage is the foundation, the homepage and live table availability from PostgreSQL.
@@ -75,6 +77,7 @@ After changing `lib/db/schema.ts`, run `pnpm db:generate --name <change>` and co
 | `pnpm build`            | Create an optimised production build                                                                                                |
 | `pnpm start`            | Serve the production build                                                                                                          |
 | `pnpm lint`             | Lint the project with ESLint                                                                                                        |
+| `pnpm typecheck`        | Generate Next.js route types, then typecheck with TypeScript                                                                        |
 | `pnpm format`           | Format all files with Prettier                                                                                                      |
 | `pnpm format:check`     | Check formatting without writing                                                                                                    |
 | `pnpm test`             | Run the unit tests once with Vitest                                                                                                 |
@@ -108,5 +111,5 @@ public/           Static assets served as-is
 - `main` is always deployable. All work happens on short-lived branches named `<type>/<issue>-<short-name>`, for example `feat/12-menu-section`.
 - Each change starts from a GitHub issue and lands through a pull request that links it.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org) (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`).
-- Lint, typecheck, tests and build must pass before a change is merged.
+- Lint, typecheck, tests and build must pass before a change is merged. [GitHub Actions](.github/workflows/ci.yml) runs all of them on every pull request and on `main`, including the integration tests against a PostgreSQL 16 service container.
 - Project conventions and design tokens are documented in [CLAUDE.md](CLAUDE.md).
