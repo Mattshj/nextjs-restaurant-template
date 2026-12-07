@@ -17,6 +17,8 @@ import postgres from "postgres";
 
 import {
   BookingRequestError,
+  HOLD_EXPIRED_MESSAGE,
+  HoldExpiredError,
   HoldLimitError,
   MAX_LIVE_HOLDS_PER_CLIENT,
   TOO_MANY_LIVE_HOLDS_MESSAGE,
@@ -25,6 +27,7 @@ import {
   SlotUnavailableError,
   assertValidHoldRequest,
   assertValidRequest,
+  generateReference,
   minutesOfDay,
   minutesToTime,
   zonedNow,
@@ -32,8 +35,11 @@ import {
 import type {
   AvailabilityRequest,
   AvailabilityService,
+  ConfirmedBooking,
+  GuestDetails,
   HoldClient,
   HoldRequest,
+  LocationId,
   TableHold,
   TimeSlot,
 } from "@/lib/types";
@@ -53,8 +59,14 @@ const LAST_MINUTE = 24 * 60 - 1;
 /** A transaction (or savepoint) on {@link Database}. */
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
-/** PostgreSQL error code for a broken exclusion constraint. */
+/** PostgreSQL error codes for a broken exclusion and unique constraint. */
 const EXCLUSION_VIOLATION = "23P01";
+const UNIQUE_VIOLATION = "23505";
+
+const BOOKINGS_REFERENCE_UNIQUE = "bookings_reference_unique";
+
+/** Draws of a new reference before giving up; a clash is already ~1 in 10⁶. */
+const REFERENCE_ATTEMPTS = 3;
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -374,7 +386,71 @@ export function createDatabaseAvailabilityService(
       .where(and(eq(bookings.id, holdId), eq(bookings.status, "held")));
   }
 
-  return { getAvailability, holdTable, releaseHold };
+  async function confirmBooking(
+    holdId: string,
+    details: GuestDetails,
+  ): Promise<ConfirmedBooking> {
+    if (!UUID_PATTERN.test(holdId)) {
+      throw new HoldExpiredError(HOLD_EXPIRED_MESSAGE);
+    }
+    const current = now();
+
+    for (let attempt = 1; ; attempt++) {
+      try {
+        // One statement: only a hold that is still live becomes a booking,
+        // so a hold can't expire, be released or be confirmed twice midway.
+        const [row] = await db
+          .update(bookings)
+          .set({
+            status: "confirmed",
+            holdExpiresAt: null,
+            // Limits only count live holds; the key has done its job.
+            holderKey: null,
+            reference: generateReference(),
+            guestName: details.name,
+            guestEmail: details.email,
+            guestPhone: details.phone,
+            notes: details.notes || null,
+            confirmedAt: current,
+          })
+          .where(
+            and(
+              eq(bookings.id, holdId),
+              eq(bookings.status, "held"),
+              gt(bookings.holdExpiresAt, current),
+            ),
+          )
+          .returning({
+            id: bookings.id,
+            reference: bookings.reference,
+            locationId: bookings.locationId,
+            date: bookings.serviceDate,
+            time: bookings.startTime,
+            partySize: bookings.partySize,
+          });
+        if (!row) throw new HoldExpiredError(HOLD_EXPIRED_MESSAGE);
+
+        return {
+          id: row.id,
+          // Set by this update; the column is only nullable for holds.
+          reference: row.reference!,
+          request: {
+            locationId: row.locationId as LocationId,
+            date: row.date,
+            partySize: row.partySize,
+            time: row.time.slice(0, 5),
+          },
+          guestName: details.name,
+        };
+      } catch (error) {
+        if (!isReferenceTaken(error) || attempt >= REFERENCE_ATTEMPTS) {
+          throw error;
+        }
+      }
+    }
+  }
+
+  return { getAvailability, holdTable, releaseHold, confirmBooking };
 }
 
 function toTableHold(
@@ -397,20 +473,30 @@ function toTableHold(
 
 /**
  * Whether a query failed on {@link BOOKINGS_NO_OVERLAP}: another request
- * took the table first. Drizzle wraps driver errors, so this follows
- * `cause` down to the PostgreSQL error.
+ * took the table first.
  */
 export function isOverlapConflict(error: unknown): boolean {
+  return violates(error, EXCLUSION_VIOLATION, BOOKINGS_NO_OVERLAP);
+}
+
+/** Whether a query failed because a new booking reference was already taken. */
+export function isReferenceTaken(error: unknown): boolean {
+  return violates(error, UNIQUE_VIOLATION, BOOKINGS_REFERENCE_UNIQUE);
+}
+
+/**
+ * Whether a query failed on the named constraint with the given error code.
+ * Drizzle wraps driver errors, so this follows `cause` down to the
+ * PostgreSQL error.
+ */
+function violates(error: unknown, code: string, constraint: string): boolean {
   for (
     let current: unknown = error;
     current instanceof Error;
     current = current.cause
   ) {
     if (current instanceof postgres.PostgresError) {
-      return (
-        current.code === EXCLUSION_VIOLATION &&
-        current.constraint_name === BOOKINGS_NO_OVERLAP
-      );
+      return current.code === code && current.constraint_name === constraint;
     }
   }
   return false;

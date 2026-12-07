@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  HOLD_EXPIRED_MESSAGE,
   MAX_LIVE_HOLDS_PER_CLIENT,
   TOO_MANY_HOLD_ATTEMPTS_MESSAGE,
   TOO_MANY_LIVE_HOLDS_MESSAGE,
@@ -9,6 +10,7 @@ import { clientKeyFor } from "@/lib/client-key";
 import { createMockAvailabilityService } from "@/lib/mock/availability";
 
 import {
+  confirmBookingAction,
   findTablesAction,
   holdTableAction,
   releaseHoldAction,
@@ -168,5 +170,61 @@ describe("releaseHoldAction", () => {
     await releaseHoldAction({ id: "hold-1" });
 
     expect(release).not.toHaveBeenCalled();
+  });
+});
+
+describe("confirmBookingAction", () => {
+  const guest = {
+    name: "Alex Doe",
+    email: "alex@example.com",
+    phone: "416 555 0199",
+    notes: "Window seat if possible",
+  };
+
+  async function holdId(date: string) {
+    const result = await holdTableAction({ ...search, date, time: "21:00" });
+    if (!result.ok) throw new Error(result.message);
+    return result.value.id;
+  }
+
+  it("confirms a held table with the parsed details", async () => {
+    const confirmBooking = vi.spyOn(service, "confirmBooking");
+    const id = await holdId("2026-12-02");
+
+    const result = await confirmBookingAction(id, { ...guest, isVip: true });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { id, guestName: "Alex Doe" },
+    });
+    expect(confirmBooking).toHaveBeenCalledWith(id, guest);
+    confirmBooking.mockRestore();
+  });
+
+  it.each([
+    ["missing details", undefined],
+    ["an invalid email", { ...guest, email: "alex" }],
+    ["a phone sent as a number", { ...guest, phone: 4165550199 }],
+  ])("rejects %s as an invalid request", async (_, details) => {
+    // Details are checked before the hold is looked up.
+    expect(await confirmBookingAction("hold-1", details)).toMatchObject({
+      ok: false,
+      error: "invalid-request",
+    });
+  });
+
+  it("rejects a hold id that isn't a string", async () => {
+    expect(await confirmBookingAction({ id: "hold-1" }, guest)).toMatchObject({
+      ok: false,
+      error: "invalid-request",
+    });
+  });
+
+  it("reports a hold that is no longer live as expired", async () => {
+    expect(await confirmBookingAction("hold-missing", guest)).toEqual({
+      ok: false,
+      error: "hold-expired",
+      message: HOLD_EXPIRED_MESSAGE,
+    });
   });
 });

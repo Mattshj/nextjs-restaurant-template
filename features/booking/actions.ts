@@ -2,13 +2,15 @@
 
 import { getAvailabilityService, getHoldRateLimiter } from "@/lib/availability";
 import {
+  BookingRequestError,
   HoldLimitError,
   TOO_MANY_HOLD_ATTEMPTS_MESSAGE,
   parseAvailabilityRequest,
+  parseGuestDetails,
   parseHoldRequest,
 } from "@/lib/booking";
 import { getClientKey } from "@/lib/client-key";
-import type { TableHold, TimeSlot } from "@/lib/types";
+import type { ConfirmedBooking, TableHold, TimeSlot } from "@/lib/types";
 
 import { toActionResult, type ActionResult } from "./action-result";
 
@@ -63,4 +65,27 @@ export async function holdTableAction(
 export async function releaseHoldAction(holdId: unknown): Promise<void> {
   if (typeof holdId !== "string") return;
   await getAvailabilityService().releaseHold(holdId);
+}
+
+/**
+ * Confirms the guest's held table with their details. Holding the hold id
+ * is the permission to confirm it, as with releasing: ids are random UUIDs
+ * that only the guest who placed the hold received.
+ *
+ * @param holdId - untrusted; should be a `TableHold` id.
+ * @param details - untrusted; should be `GuestDetails`.
+ * @returns the booking; `invalid-request` for invalid details; or
+ *   `hold-expired` if the hold is no longer live.
+ */
+export async function confirmBookingAction(
+  holdId: unknown,
+  details: unknown,
+): Promise<ActionResult<ConfirmedBooking>> {
+  return toActionResult(async () => {
+    const guest = parseGuestDetails(details);
+    if (typeof holdId !== "string") {
+      throw new BookingRequestError("Invalid booking request.");
+    }
+    return getAvailabilityService().confirmBooking(holdId, guest);
+  });
 }

@@ -2,13 +2,21 @@
 
 import { useCallback, useEffect, useRef } from "react";
 
-import type { AvailabilityService, HoldRequest, TableHold } from "@/lib/types";
+import { HOLD_EXPIRED_MESSAGE, HoldExpiredError } from "@/lib/booking";
+import type {
+  AvailabilityService,
+  GuestDetails,
+  HoldRequest,
+  TableHold,
+} from "@/lib/types";
 
 /**
  * Keeps at most one table held for the guest.
  *
  * - `hold` releases the previous hold, then holds the new slot.
  * - `release` gives the current hold back, e.g. when the search changes.
+ * - `confirm` turns the current hold into a booking, which is then no
+ *   longer the hook's to release.
  * - A hold that resolves after a newer `hold` or `release` call is released
  *   straight away and reported as `null`, so fast clicks on different times
  *   never leave a table blocked for the full hold period.
@@ -65,8 +73,27 @@ export function useTableHold(service: AvailabilityService) {
     [release, releaseQuietly, service],
   );
 
+  /**
+   * Confirms the current hold with the guest's details.
+   *
+   * @throws {HoldExpiredError} if there is no current hold, or whatever
+   *   `confirmBooking` throws (e.g. `HoldExpiredError` once it ran out).
+   */
+  const confirm = useCallback(
+    async (details: GuestDetails) => {
+      const held = currentHold.current;
+      if (!held) throw new HoldExpiredError(HOLD_EXPIRED_MESSAGE);
+
+      const booking = await service.confirmBooking(held.id, details);
+      // It is a booking now: releasing it later must not be attempted.
+      if (currentHold.current?.id === held.id) currentHold.current = null;
+      return booking;
+    },
+    [service],
+  );
+
   // Give the table back if the guest leaves the page mid-booking.
   useEffect(() => release, [release]);
 
-  return { hold, release };
+  return { hold, release, confirm };
 }

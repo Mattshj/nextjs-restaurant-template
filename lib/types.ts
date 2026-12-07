@@ -56,6 +56,27 @@ export type TableHold = {
   expiresAt: Date;
 };
 
+/** What a guest tells us to complete a booking. */
+export type GuestDetails = {
+  name: string;
+  email: string;
+  phone: string;
+  /** Special requests, e.g. a high chair or an allergy. Empty for none. */
+  notes: string;
+};
+
+/** A message for each invalid guest detail; valid fields are absent. */
+export type GuestDetailsErrors = Partial<Record<keyof GuestDetails, string>>;
+
+/** A booking the guest has confirmed. */
+export type ConfirmedBooking = {
+  id: string;
+  /** Short code for the guest to quote, e.g. `"7K3Q9P"` (shown as `HW-7K3Q9P`). */
+  reference: string;
+  request: HoldRequest;
+  guestName: string;
+};
+
 /**
  * Who is asking for a hold. Set on the server only (from the request, never
  * from guest input), so per-client limits apply.
@@ -85,6 +106,17 @@ export type AvailabilityService = {
    * picks another time. Releasing an unknown or expired hold is a no-op.
    */
   releaseHold(holdId: string): Promise<void>;
+  /**
+   * Turns a live hold into a confirmed booking for the guest. Details must
+   * already be valid (`parseGuestDetails` in lib/booking.ts).
+   *
+   * @throws {HoldExpiredError} if the hold has expired, was released, was
+   *   already confirmed or never existed.
+   */
+  confirmBooking(
+    holdId: string,
+    details: GuestDetails,
+  ): Promise<ConfirmedBooking>;
 };
 
 /**

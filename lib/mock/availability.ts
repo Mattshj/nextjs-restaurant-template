@@ -1,7 +1,9 @@
 import { getDay } from "date-fns";
 
 import {
+  HOLD_EXPIRED_MESSAGE,
   HOLD_MINUTES,
+  HoldExpiredError,
   HoldLimitError,
   MAX_LIVE_HOLDS_PER_CLIENT,
   SAME_DAY_LEAD_MINUTES,
@@ -10,6 +12,7 @@ import {
   TOO_MANY_LIVE_HOLDS_MESSAGE,
   assertValidHoldRequest,
   assertValidRequest,
+  generateReference,
   minutesOfDay,
   parseIsoDate,
   toIsoDate,
@@ -17,6 +20,8 @@ import {
 import type {
   AvailabilityRequest,
   AvailabilityService,
+  ConfirmedBooking,
+  GuestDetails,
   HoldClient,
   HoldRequest,
   TableHold,
@@ -44,6 +49,7 @@ type MockAvailabilityOptions = {
  *   not expired), holding the same slot again fails, as it would for a
  *   second guest. Availability doesn't hide held slots; the clash is
  *   reported when holding, like a real race between two guests.
+ * - Confirming a live hold makes it a booking whose slot stays taken.
  * - A client can have at most {@link MAX_LIVE_HOLDS_PER_CLIENT} live
  *   holds, as with the database service.
  *
@@ -57,6 +63,8 @@ export function createMockAvailabilityService({
   const activeHolds = new Map<string, TableHold>();
   /** Client key of each active hold made for a client, by hold id. */
   const holders = new Map<string, string>();
+  /** Confirmed bookings, by id; their slots stay taken. */
+  const confirmed = new Map<string, ConfirmedBooking>();
   let holdCount = 0;
 
   async function getAvailability(
@@ -112,8 +120,8 @@ export function createMockAvailabilityService({
   }
 
   function isHeld(request: HoldRequest) {
-    return [...activeHolds.values()].some((hold) =>
-      isSameSlot(hold.request, request),
+    return [...activeHolds.values(), ...confirmed.values()].some((booking) =>
+      isSameSlot(booking.request, request),
     );
   }
 
@@ -121,7 +129,28 @@ export function createMockAvailabilityService({
     return [...holders.values()].filter((key) => key === client.key).length;
   }
 
-  return { getAvailability, holdTable, releaseHold };
+  async function confirmBooking(
+    holdId: string,
+    details: GuestDetails,
+  ): Promise<ConfirmedBooking> {
+    await wait(delayMs);
+    dropExpiredHolds(now());
+    const hold = activeHolds.get(holdId);
+    if (!hold) throw new HoldExpiredError(HOLD_EXPIRED_MESSAGE);
+
+    activeHolds.delete(holdId);
+    holders.delete(holdId);
+    const booking: ConfirmedBooking = {
+      id: hold.id,
+      reference: generateReference(),
+      request: hold.request,
+      guestName: details.name,
+    };
+    confirmed.set(booking.id, booking);
+    return booking;
+  }
+
+  return { getAvailability, holdTable, releaseHold, confirmBooking };
 }
 
 function isSameSlot(a: HoldRequest, b: HoldRequest) {

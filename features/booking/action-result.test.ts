@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   BookingRequestError,
+  HoldExpiredError,
   HoldLimitError,
   SlotUnavailableError,
 } from "@/lib/booking";
@@ -64,6 +65,7 @@ describe("unwrapActionResult", () => {
     ["invalid-request", BookingRequestError],
     ["slot-unavailable", SlotUnavailableError],
     ["hold-limit", HoldLimitError],
+    ["hold-expired", HoldExpiredError],
   ] as const)("rethrows %s as its original error", (error, ErrorClass) => {
     const unwrap = () =>
       unwrapActionResult({ ok: false, error, message: "Try again." });

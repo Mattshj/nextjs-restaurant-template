@@ -24,6 +24,7 @@ import {
   BOOKING_WINDOW_DAYS,
   BookingRequestError,
   HOLD_MINUTES,
+  HoldExpiredError,
   HoldLimitError,
   PARTY_SIZE_MAX,
   PARTY_SIZE_MIN,
@@ -39,11 +40,16 @@ import { cn } from "@/lib/utils";
 import type {
   AvailabilityRequest,
   AvailabilityService,
+  ConfirmedBooking,
+  GuestDetails,
   LocationId,
+  TableHold,
   TimeSlot,
 } from "@/lib/types";
 
 import { actionAvailabilityService } from "./action-service";
+import { BookingConfirmation } from "./booking-confirmation";
+import { GuestDetailsForm } from "./guest-details-form";
 import { GuestStepper } from "./guest-stepper";
 import { useTableHold } from "./use-table-hold";
 
@@ -64,8 +70,10 @@ type BookingFormProps = {
 const labelClass = "text-sm font-semibold text-muted-on-graphite";
 
 /**
- * Table search: location, date and party size, then selectable time slots.
- * Choosing a time holds the table and confirms with a toast.
+ * The booking flow: table search (location, date and party size), then
+ * selectable time slots. Choosing a time holds the table, confirms with a
+ * toast and asks for the guest's details; confirming those shows the
+ * booking reference in place of the form.
  *
  * Results belong to the request that produced them. When any input changes,
  * they are hidden rather than shown for the wrong search, responses to
@@ -86,6 +94,9 @@ export function BookingForm({
   const latestSearchId = useRef(0);
   const dateButtonRef = useRef<HTMLButtonElement>(null);
   const tableHold = useTableHold(service);
+  // The hold the details form is for, and the booking once confirmed.
+  const [held, setHeld] = useState<TableHold | null>(null);
+  const [booking, setBooking] = useState<ConfirmedBooking | null>(null);
 
   const ids = {
     location: useId(),
@@ -111,6 +122,7 @@ export function BookingForm({
     setResultsKey(inputsKey);
     setSearch({ status: "idle" });
     setSelectedTime("");
+    setHeld(null);
   }
   const result =
     search.status !== "idle" &&
@@ -139,6 +151,7 @@ export function BookingForm({
 
     const searchId = ++latestSearchId.current;
     tableHold.release();
+    setHeld(null);
     setSelectedTime("");
     setSearch({ status: "loading", request });
     try {
@@ -161,141 +174,183 @@ export function BookingForm({
     try {
       const hold = await tableHold.hold({ ...result.request, time });
       if (!hold) return; // superseded by a newer choice
+      setHeld(hold);
       toast.success(`Table held for ${HOLD_MINUTES} minutes`, {
         description: describeHold(location.name, hold.request),
       });
     } catch (error) {
+      // Holding released the previous table, so nothing is held now.
+      setHeld(null);
       setSelectedTime("");
       toast.error(messageFor(error));
     }
   }
 
+  async function confirm(details: GuestDetails) {
+    try {
+      setBooking(await tableHold.confirm(details));
+    } catch (error) {
+      if (error instanceof HoldExpiredError) {
+        tableHold.release();
+        setHeld(null);
+        setSelectedTime("");
+      }
+      toast.error(messageFor(error));
+    }
+  }
+
+  function startOver() {
+    setBooking(null);
+    setHeld(null);
+    setSelectedTime("");
+    setSearch({ status: "idle" });
+  }
+
+  if (booking) {
+    return (
+      <BookingConfirmation
+        booking={booking}
+        locationName={locationNameFor(booking.request.locationId)}
+        onBookAnother={startOver}
+      />
+    );
+  }
+
   return (
-    <form noValidate onSubmit={findTables} className="flex flex-col gap-6">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
-        <div className="flex flex-col gap-2">
-          <label htmlFor={ids.location} className={labelClass}>
-            Location
-          </label>
-          <Select
-            value={locationId}
-            onValueChange={(value) => {
-              const id = parseLocationId(value);
-              if (id) onLocationChange?.(id);
-            }}
-          >
-            <SelectTrigger id={ids.location}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {locations.map((item) => (
-                <SelectItem key={item.id} value={item.id}>
-                  {item.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="relative flex flex-col gap-2">
-          <span id={ids.dateLabel} className={labelClass}>
-            Date
-          </span>
-          <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
-            <PopoverTrigger asChild>
-              {/* Labelled by both spans so screen readers hear the chosen date, not just "Date". */}
-              <button
-                ref={dateButtonRef}
-                type="button"
-                aria-labelledby={`${ids.dateLabel} ${ids.dateValue}`}
-                data-invalid={dateMissing || undefined}
-                aria-describedby={dateMissing ? ids.dateError : undefined}
-                className="flex h-13 w-full items-center justify-between gap-2 rounded-lg bg-background px-3.5 text-left text-base font-medium text-foreground data-invalid:ring-2 data-invalid:ring-primary"
-              >
-                <span
-                  id={ids.dateValue}
-                  className={date ? undefined : "text-muted-foreground"}
-                >
-                  {date ? format(date, "EEE d MMM") : "Choose a date"}
-                </span>
-                <CalendarIcon
-                  aria-hidden="true"
-                  className="size-4 text-muted-foreground"
-                />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-auto p-2">
-              <BookingCalendar
-                selected={date}
-                onSelect={(day) => {
-                  setDate(day);
-                  setDateMissing(false);
-                  setCalendarOpen(false);
-                }}
-              />
-            </PopoverContent>
-          </Popover>
-          {dateMissing && (
-            <p
-              id={ids.dateError}
-              // Out of the flow on wide screens, so the bottom-aligned row doesn't jump.
-              className="text-sm font-semibold text-tangerine lg:absolute lg:top-full lg:mt-1.5"
+    <div className="flex flex-col gap-6">
+      <form noValidate onSubmit={findTables} className="flex flex-col gap-6">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+          <div className="flex flex-col gap-2">
+            <label htmlFor={ids.location} className={labelClass}>
+              Location
+            </label>
+            <Select
+              value={locationId}
+              onValueChange={(value) => {
+                const id = parseLocationId(value);
+                if (id) onLocationChange?.(id);
+              }}
             >
-              Choose a date first.
-            </p>
-          )}
+              <SelectTrigger id={ids.location}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {locations.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="relative flex flex-col gap-2">
+            <span id={ids.dateLabel} className={labelClass}>
+              Date
+            </span>
+            <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
+              <PopoverTrigger asChild>
+                {/* Labelled by both spans so screen readers hear the chosen date, not just "Date". */}
+                <button
+                  ref={dateButtonRef}
+                  type="button"
+                  aria-labelledby={`${ids.dateLabel} ${ids.dateValue}`}
+                  data-invalid={dateMissing || undefined}
+                  aria-describedby={dateMissing ? ids.dateError : undefined}
+                  className="flex h-13 w-full items-center justify-between gap-2 rounded-lg bg-background px-3.5 text-left text-base font-medium text-foreground data-invalid:ring-2 data-invalid:ring-primary"
+                >
+                  <span
+                    id={ids.dateValue}
+                    className={date ? undefined : "text-muted-foreground"}
+                  >
+                    {date ? format(date, "EEE d MMM") : "Choose a date"}
+                  </span>
+                  <CalendarIcon
+                    aria-hidden="true"
+                    className="size-4 text-muted-foreground"
+                  />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-auto p-2">
+                <BookingCalendar
+                  selected={date}
+                  onSelect={(day) => {
+                    setDate(day);
+                    setDateMissing(false);
+                    setCalendarOpen(false);
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
+            {dateMissing && (
+              <p
+                id={ids.dateError}
+                // Out of the flow on wide screens, so the bottom-aligned row doesn't jump.
+                className="text-sm font-semibold text-tangerine lg:absolute lg:top-full lg:mt-1.5"
+              >
+                Choose a date first.
+              </p>
+            )}
+          </div>
+
+          <GuestStepper
+            value={partySize}
+            onChange={setPartySize}
+            min={PARTY_SIZE_MIN}
+            max={PARTY_SIZE_MAX}
+          />
+
+          <Button type="submit" size="lg" className="h-13 w-full font-bold">
+            {result?.status === "loading" ? "Finding tables…" : "Find a table"}
+          </Button>
         </div>
 
-        <GuestStepper
-          value={partySize}
-          onChange={setPartySize}
-          min={PARTY_SIZE_MIN}
-          max={PARTY_SIZE_MAX}
-        />
-
-        <Button type="submit" size="lg" className="h-13 w-full font-bold">
-          {result?.status === "loading" ? "Finding tables…" : "Find a table"}
-        </Button>
-      </div>
-
-      <div className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2.5">
-        {/*
+        <div className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2.5">
+          {/*
           One live region for every search state, so each change is announced
           once. With results, the visible "Open at …" label takes over and the
           count is read to screen readers only.
         */}
-        <p
-          role="status"
-          className={cn(
-            labelClass,
-            result?.status === "error" && "text-tangerine",
-            hasSlots && "sr-only",
+          <p
+            role="status"
+            className={cn(
+              labelClass,
+              result?.status === "error" && "text-tangerine",
+              hasSlots && "sr-only",
+            )}
+          >
+            {statusMessage(result, location.name)}
+          </p>
+          {hasSlots && (
+            <>
+              <span id={ids.slots} className={labelClass}>
+                Open at {location.name}:
+              </span>
+              <ToggleGroup
+                type="single"
+                variant="dark"
+                aria-labelledby={ids.slots}
+                value={selectedTime}
+                onValueChange={holdTime}
+              >
+                {result.slots.map((slot) => (
+                  <ToggleGroupItem key={slot.time} value={slot.time}>
+                    {formatTime(slot.time)}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </>
           )}
-        >
-          {statusMessage(result, location.name)}
-        </p>
-        {hasSlots && (
-          <>
-            <span id={ids.slots} className={labelClass}>
-              Open at {location.name}:
-            </span>
-            <ToggleGroup
-              type="single"
-              variant="dark"
-              aria-labelledby={ids.slots}
-              value={selectedTime}
-              onValueChange={holdTime}
-            >
-              {result.slots.map((slot) => (
-                <ToggleGroupItem key={slot.time} value={slot.time}>
-                  {formatTime(slot.time)}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </>
-        )}
-      </div>
-    </form>
+        </div>
+      </form>
+      {held && (
+        <GuestDetailsForm
+          hold={held}
+          summary={describeHold(location.name, held.request)}
+          onConfirm={confirm}
+        />
+      )}
+    </div>
   );
 }
 
@@ -328,6 +383,10 @@ function BookingCalendar({
   );
 }
 
+function locationNameFor(id: LocationId) {
+  return locations.find((item) => item.id === id)?.name ?? id;
+}
+
 function isSameRequest(a: AvailabilityRequest, b: AvailabilityRequest) {
   return (
     a.locationId === b.locationId &&
@@ -341,7 +400,8 @@ function messageFor(error: unknown) {
   if (
     error instanceof BookingRequestError ||
     error instanceof SlotUnavailableError ||
-    error instanceof HoldLimitError
+    error instanceof HoldLimitError ||
+    error instanceof HoldExpiredError
   ) {
     return error.message;
   }

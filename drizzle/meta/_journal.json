@@ -29,6 +29,13 @@
       "when": 1796655928299,
       "tag": "0003_hold_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796657637168,
+      "tag": "0004_confirm_bookings",
+      "breakpoints": true
     }
   ]
 }

@@ -5,9 +5,13 @@ import {
   assertValidHoldRequest,
   assertValidRequest,
   formatPartySize,
+  formatReference,
   formatTime,
   minutesOfDay,
   minutesToTime,
+  generateReference,
+  parseGuestDetails,
+  validateGuestDetails,
   parseAvailabilityRequest,
   parseHoldRequest,
   parseIsoDate,
@@ -221,5 +225,101 @@ describe("parseHoldRequest", () => {
     expect(() => parseHoldRequest({ ...validRequest, time })).toThrow(
       BookingRequestError,
     );
+  });
+});
+
+describe("validateGuestDetails", () => {
+  const valid = {
+    name: "Alex Doe",
+    email: "alex@example.com",
+    phone: "+1 (416) 555-0199",
+    notes: "",
+  };
+
+  it("accepts valid details and trims surrounding spaces", () => {
+    expect(
+      validateGuestDetails({
+        ...valid,
+        name: "  Alex Doe ",
+        notes: " A high chair, please. ",
+      }),
+    ).toEqual({
+      details: { ...valid, notes: "A high chair, please." },
+      errors: {},
+    });
+  });
+
+  it("asks for every required field", () => {
+    const { errors } = validateGuestDetails({
+      name: " ",
+      email: "",
+      phone: "",
+      notes: "",
+    });
+
+    expect(Object.keys(errors)).toEqual(["name", "email", "phone"]);
+  });
+
+  it.each([
+    ["email", "alex@example", /name@example.com/],
+    ["email", "alex example.com", /name@example.com/],
+    ["phone", "555-019", /7 to 15 digits/],
+    ["phone", "+1 416 555 0199 1234 5", /7 to 15 digits/],
+    ["phone", "call me", /7 to 15 digits/],
+    ["name", "x".repeat(101), /100 characters/],
+    ["notes", "x".repeat(501), /500 characters/],
+  ] as const)("rejects %s %j", (field, value, message) => {
+    const { errors } = validateGuestDetails({ ...valid, [field]: value });
+
+    expect(errors[field]).toMatch(message);
+  });
+});
+
+describe("parseGuestDetails", () => {
+  const input = {
+    name: "Alex Doe",
+    email: "alex@example.com",
+    phone: "416 555 0199",
+  };
+
+  it("treats missing special requests as none and drops unknown fields", () => {
+    expect(parseGuestDetails({ ...input, admin: true })).toEqual({
+      ...input,
+      notes: "",
+    });
+  });
+
+  it.each([
+    ["no input", undefined],
+    ["a phone sent as a number", { ...input, phone: 4165550199 }],
+    ["a missing email", { ...input, email: undefined }],
+  ])("rejects %s", (_, value) => {
+    expect(() => parseGuestDetails(value)).toThrow(BookingRequestError);
+  });
+
+  it("rejects details that break a rule, with the rule's message", () => {
+    expect(() => parseGuestDetails({ ...input, email: "alex" })).toThrow(
+      "Enter an email address like name@example.com.",
+    );
+  });
+});
+
+describe("booking references", () => {
+  it("are six characters with no 0, O, 1 or I to misread", () => {
+    for (let i = 0; i < 200; i++) {
+      expect(generateReference()).toMatch(/^[2-9A-HJ-NP-Z]{6}$/);
+    }
+  });
+
+  it("are random, so they rarely repeat", () => {
+    const references = new Set(
+      Array.from({ length: 1000 }, () => generateReference()),
+    );
+
+    expect(references.size).toBeGreaterThan(995);
+  });
+
+  it("are shown with the Hearthwick prefix", () => {
+    expect(formatReference("7K3Q9P")).toBe("HW-7K3Q9P");
   });
 });
