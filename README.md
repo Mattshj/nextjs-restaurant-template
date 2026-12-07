@@ -4,7 +4,7 @@
 
 Website and booking platform for Hearthwick, a fictional multi-location restaurant group: a concept project by MapleCatch Solutions.
 
-The goal is to show real engineering depth behind a polished restaurant site: a booking engine that handles many users at once, a host dashboard, CRM and analytics. The current stage is the foundation, the homepage and online booking from PostgreSQL: live availability, race-safe table holds with per-guest limits, and confirmed bookings with a reference.
+The goal is to show real engineering depth behind a polished restaurant site: a booking engine that handles many users at once, a host dashboard, CRM and analytics. The current stage is the foundation, the homepage and online booking from PostgreSQL: live availability, race-safe table holds with per-guest limits, confirmed bookings with a reference, and a page where guests change or cancel a booking with that reference and their email.
 
 > **Status:** in early development. Features are added through small, reviewed pull requests; see the commit history and closed PRs for progress.
 
@@ -95,7 +95,7 @@ After changing `lib/db/schema.ts`, run `pnpm db:generate --name <change>` and co
 app/              Routes, root layout and design tokens (globals.css)
 components/ui/    shadcn/ui components, restyled to Hearthwick
 components/       Shared layout pieces (header, footer, section header)
-features/         Feature code: home sections, booking panel
+features/         Feature code: home sections, booking panel, manage booking
 lib/              Types, content, booking rules and utilities
 lib/mock/         In-memory availability service, for unit tests and demos
 lib/db/           Database schema, client, seed data and availability service

@@ -22,6 +22,7 @@ export const signInLink = {
 } as const satisfies NavLink;
 
 export const footerNav = [
+  { label: "Manage a booking", href: "/manage-booking" },
   { label: "Careers", href: "/careers" },
   { label: "Gift cards", href: "/gift-cards" },
   { label: "Accessibility", href: "/accessibility" },

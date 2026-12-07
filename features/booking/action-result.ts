@@ -1,8 +1,11 @@
 import {
+  BookingClosedError,
+  BookingNotFoundError,
   BookingRequestError,
   HoldExpiredError,
   HoldLimitError,
   SlotUnavailableError,
+  TooManyAttemptsError,
 } from "@/lib/booking";
 
 /** Error codes a failed booking action can return, one per error class. */
@@ -11,6 +14,9 @@ const errorClasses = {
   "slot-unavailable": SlotUnavailableError,
   "hold-limit": HoldLimitError,
   "hold-expired": HoldExpiredError,
+  "booking-not-found": BookingNotFoundError,
+  "booking-closed": BookingClosedError,
+  "too-many-attempts": TooManyAttemptsError,
 } as const;
 
 type ActionError = keyof typeof errorClasses;
@@ -58,8 +64,8 @@ export async function toActionResult<T>(
  * The browser-side inverse of {@link toActionResult}: returns the value, or
  * rethrows the original error class so callers handle it as before.
  *
- * @throws {BookingRequestError | SlotUnavailableError | HoldLimitError |
- *   HoldExpiredError} for a failed result.
+ * @throws the error class matching the result's code, e.g.
+ *   `SlotUnavailableError` for `slot-unavailable`.
  */
 export function unwrapActionResult<T>(result: ActionResult<T>): T {
   if (result.ok) return result.value;

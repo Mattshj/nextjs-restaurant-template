@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BOOKING_NOT_FOUND_MESSAGE,
+  BookingNotFoundError,
   BookingRequestError,
+  TooManyAttemptsError,
+  messageForGuest,
+  parseBookingChange,
+  parseBookingLookup,
+  parseChangeSearch,
+  parseReference,
   assertValidHoldRequest,
   assertValidRequest,
   formatPartySize,
@@ -321,5 +329,109 @@ describe("booking references", () => {
 
   it("are shown with the Hearthwick prefix", () => {
     expect(formatReference("7K3Q9P")).toBe("HW-7K3Q9P");
+  });
+});
+
+describe("parseReference", () => {
+  it.each([
+    ["7K3Q9P", "7K3Q9P"],
+    ["7k3q9p", "7K3Q9P"],
+    ["HW-7K3Q9P", "7K3Q9P"],
+    ["hw-7k3q9p", "7K3Q9P"],
+    [" HW 7K3Q9P ", "7K3Q9P"],
+    ["HW7K3Q9P", "7K3Q9P"],
+    // A reference that itself starts with H and W keeps them.
+    ["HW3Q9P", "HW3Q9P"],
+    ["HW-HW3Q9P", "HW3Q9P"],
+  ])("reads %j as %j", (input, expected) => {
+    expect(parseReference(input)).toBe(expected);
+  });
+
+  it.each([
+    ["empty", ""],
+    ["too short", "7K3Q9"],
+    ["too long", "7K3Q9PX"],
+    ["with letters the alphabet leaves out (O, I, 0, 1)", "7K3QO1"],
+    ["with another prefix", "XY-7K3Q9P"],
+  ])("rejects a reference that is %s", (_, input) => {
+    expect(parseReference(input)).toBeNull();
+  });
+});
+
+describe("parseBookingLookup", () => {
+  it("normalises the reference and trims the email", () => {
+    expect(
+      parseBookingLookup({
+        reference: "hw-7k3q9p",
+        email: " ada@example.com ",
+      }),
+    ).toEqual({ reference: "7K3Q9P", email: "ada@example.com" });
+  });
+
+  it.each([
+    ["an impossible reference", { reference: "nope", email: "a@example.com" }],
+    ["an empty email", { reference: "7K3Q9P", email: "  " }],
+  ])(
+    "answers %s as not found, like a lookup that matches nothing",
+    (_, input) => {
+      expect(() => parseBookingLookup(input)).toThrow(BookingNotFoundError);
+      expect(() => parseBookingLookup(input)).toThrow(
+        BOOKING_NOT_FOUND_MESSAGE,
+      );
+    },
+  );
+
+  it.each([
+    ["no input", undefined],
+    ["a missing email", { reference: "7K3Q9P" }],
+    ["a reference sent as a number", { reference: 123456, email: "a@b.co" }],
+  ])("rejects %s as an invalid request", (_, input) => {
+    expect(() => parseBookingLookup(input)).toThrow(BookingRequestError);
+  });
+});
+
+describe("parseChangeSearch and parseBookingChange", () => {
+  const change = { date: "2026-11-27", partySize: 4, time: "19:00" };
+
+  it("keep only the fields they know", () => {
+    expect(parseChangeSearch({ ...change, tableId: "T1" })).toEqual({
+      date: "2026-11-27",
+      partySize: 4,
+    });
+    expect(parseBookingChange({ ...change, locationId: "riverside" })).toEqual(
+      change,
+    );
+  });
+
+  it.each([
+    ["no input", undefined],
+    ["a party size sent as text", { ...change, partySize: "4" }],
+    ["a date sent as a number", { ...change, date: 20261127 }],
+  ])("reject %s", (_, input) => {
+    expect(() => parseChangeSearch(input)).toThrow(BookingRequestError);
+    expect(() => parseBookingChange(input)).toThrow(BookingRequestError);
+  });
+
+  it("requires a time for a change", () => {
+    const search: Partial<typeof change> = { ...change };
+    delete search.time;
+    expect(() => parseBookingChange(search)).toThrow(BookingRequestError);
+  });
+});
+
+describe("messageForGuest", () => {
+  it("passes booking errors' messages through", () => {
+    expect(messageForGuest(new BookingNotFoundError("Not found."))).toBe(
+      "Not found.",
+    );
+    expect(messageForGuest(new TooManyAttemptsError("Slow down."))).toBe(
+      "Slow down.",
+    );
+  });
+
+  it("hides anything else behind a generic message", () => {
+    expect(messageForGuest(new Error("connect ECONNREFUSED 10.0.0.5"))).toBe(
+      "Something went wrong. Please try again.",
+    );
   });
 });

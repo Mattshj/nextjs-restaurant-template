@@ -1,6 +1,7 @@
 "use client";
 
 import { format } from "date-fns";
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -61,7 +62,8 @@ export function BookingConfirmation({
           <strong className="font-heading text-xl font-extrabold tracking-wide whitespace-nowrap text-tangerine">
             {formatReference(booking.reference)}
           </strong>
-          . Please keep it: quote it if you need to change anything.
+          . Please keep it: with your email, it lets you change or cancel
+          online.
         </p>
       </div>
 
@@ -76,14 +78,16 @@ export function BookingConfirmation({
         ))}
       </dl>
 
-      <Button
-        type="button"
-        variant="outline"
-        onClick={onBookAnother}
-        className="self-start"
-      >
-        Book another table
-      </Button>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <Button asChild variant="outline">
+          <Link href={`/manage-booking?reference=${booking.reference}`}>
+            Manage this booking
+          </Link>
+        </Button>
+        <Button type="button" variant="ghost" onClick={onBookAnother}>
+          Book another table
+        </Button>
+      </div>
     </section>
   );
 }

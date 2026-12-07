@@ -1,4 +1,4 @@
-import type { AvailabilityService } from "@/lib/types";
+import type { BookingFlowService } from "@/lib/types";
 
 import { unwrapActionResult } from "./action-result";
 import {
@@ -14,7 +14,7 @@ import {
  * Failed results are rethrown as their original error classes (see
  * `unwrapActionResult`), so the form handles them as if the service ran here.
  */
-export const actionAvailabilityService: AvailabilityService = {
+export const actionAvailabilityService: BookingFlowService = {
   async getAvailability(request) {
     return unwrapActionResult(await findTablesAction(request));
   },

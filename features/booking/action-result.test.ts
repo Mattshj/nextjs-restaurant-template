@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BookingClosedError,
+  BookingNotFoundError,
   BookingRequestError,
   HoldExpiredError,
   HoldLimitError,
   SlotUnavailableError,
+  TooManyAttemptsError,
 } from "@/lib/booking";
 
 import { toActionResult, unwrapActionResult } from "./action-result";
@@ -66,6 +69,9 @@ describe("unwrapActionResult", () => {
     ["slot-unavailable", SlotUnavailableError],
     ["hold-limit", HoldLimitError],
     ["hold-expired", HoldExpiredError],
+    ["booking-not-found", BookingNotFoundError],
+    ["booking-closed", BookingClosedError],
+    ["too-many-attempts", TooManyAttemptsError],
   ] as const)("rethrows %s as its original error", (error, ErrorClass) => {
     const unwrap = () =>
       unwrapActionResult({ ok: false, error, message: "Try again." });

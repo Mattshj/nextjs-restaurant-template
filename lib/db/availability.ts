@@ -6,8 +6,10 @@ import {
   exists,
   gt,
   gte,
+  inArray,
   lt,
   lte,
+  ne,
   notExists,
   or,
   sql,
@@ -16,6 +18,11 @@ import {
 import postgres from "postgres";
 
 import {
+  BOOKING_CANCELLED_MESSAGE,
+  BOOKING_NOT_FOUND_MESSAGE,
+  BOOKING_STARTED_MESSAGE,
+  BookingClosedError,
+  BookingNotFoundError,
   BookingRequestError,
   HOLD_EXPIRED_MESSAGE,
   HoldExpiredError,
@@ -35,11 +42,14 @@ import {
 import type {
   AvailabilityRequest,
   AvailabilityService,
+  BookingChange,
+  BookingLookup,
   ConfirmedBooking,
   GuestDetails,
   HoldClient,
   HoldRequest,
   LocationId,
+  ManagedBooking,
   TableHold,
   TimeSlot,
 } from "@/lib/types";
@@ -147,13 +157,15 @@ export function createDatabaseAvailabilityService(
 
   /**
    * Bookings on the enclosing query's table that overlap a seating from
-   * `start` that day. `start` is a column or an `HH:mm` value.
+   * `start` that day. `start` is a column or an `HH:mm` value; `ignoreId`
+   * is a booking to leave out, such as the one being moved.
    */
   function overlappingBookings(
     request: AvailabilityRequest,
     start: SQL | typeof serviceTimes.startTime,
     seatingMinutes: number,
     current: Date,
+    ignoreId?: string,
   ) {
     return db
       .select({ id: bookings.id })
@@ -162,6 +174,7 @@ export function createDatabaseAvailabilityService(
         and(
           eq(bookings.tableId, diningTables.id),
           eq(bookings.serviceDate, request.date),
+          ignoreId ? ne(bookings.id, ignoreId) : undefined,
           // Half-open intervals: a seating may start when the last one ends.
           lt(
             bookings.startTime,
@@ -189,6 +202,19 @@ export function createDatabaseAvailabilityService(
 
   async function getAvailability(
     request: AvailabilityRequest,
+  ): Promise<TimeSlot[]> {
+    return openTimes(request);
+  }
+
+  /**
+   * Start times with at least one free table that seats the party.
+   *
+   * @param ignoreId - a booking whose own seating counts as free, e.g. the
+   *   one the guest is moving.
+   */
+  async function openTimes(
+    request: AvailabilityRequest,
+    ignoreId?: string,
   ): Promise<TimeSlot[]> {
     const { current, seatingMinutes, earliest, latest } = await prepare(
       request,
@@ -220,6 +246,7 @@ export function createDatabaseAvailabilityService(
                       serviceTimes.startTime,
                       seatingMinutes,
                       current,
+                      ignoreId,
                     ),
                   ),
                 ),
@@ -233,21 +260,22 @@ export function createDatabaseAvailabilityService(
     return rows.map((row) => ({ time: row.startTime.slice(0, 5) }));
   }
 
-  async function holdTable(
-    request: HoldRequest,
-    client?: HoldClient,
-  ): Promise<TableHold> {
-    const { current, seatingMinutes, earliest, latest } = await prepare(
-      request,
-      assertValidHoldRequest,
-    );
+  /**
+   * Validates a request for a specific start time and lists the tables free
+   * for it, smallest first, keeping large tables for large groups.
+   *
+   * @throws {SlotUnavailableError} if the time isn't bookable that day.
+   */
+  async function freeTablesFor(request: HoldRequest, ignoreId?: string) {
+    const prepared = await prepare(request, assertValidHoldRequest);
+    const { current, seatingMinutes, earliest, latest } = prepared;
 
     const start = minutesOfDay(request.time);
     if (start < earliest || start > latest) {
       throw new SlotUnavailableError("That time is no longer available.");
     }
 
-    const candidates = await db
+    const tables = await db
       .select({ id: diningTables.id })
       .from(diningTables)
       .where(
@@ -270,55 +298,77 @@ export function createDatabaseAvailabilityService(
               sql`${request.time}::time`,
               seatingMinutes,
               current,
+              ignoreId,
             ),
           ),
         ),
       )
       .orderBy(asc(diningTables.seats), asc(diningTables.label));
 
-    const endTime = minutesToTime(start + seatingMinutes);
+    return {
+      ...prepared,
+      tables: tables.map((table) => table.id),
+      endTime: minutesToTime(start + seatingMinutes),
+    };
+  }
+
+  /**
+   * Runs `write` for each table in turn until one succeeds. The list of
+   * free tables can be stale by the time we write: another guest may take
+   * one in between. BOOKINGS_NO_OVERLAP makes the database the referee, so
+   * a lost race fails the write and we try the next table. Each attempt is
+   * a savepoint, so losing one doesn't abort the transaction.
+   *
+   * @throws {SlotUnavailableError} if every table was taken.
+   */
+  async function onFirstFreeTable<T>(
+    tx: Transaction,
+    tableIds: string[],
+    write: (attempt: Transaction, tableId: string) => Promise<T>,
+  ): Promise<T> {
+    for (const tableId of tableIds) {
+      try {
+        return await tx.transaction((attempt) => write(attempt, tableId));
+      } catch (error) {
+        if (!isOverlapConflict(error)) throw error;
+      }
+    }
+    throw new SlotUnavailableError("That time is no longer available.");
+  }
+
+  async function holdTable(
+    request: HoldRequest,
+    client?: HoldClient,
+  ): Promise<TableHold> {
+    const { current, tables, endTime } = await freeTablesFor(request);
     const expiresAt = new Date(current.getTime() + HOLD_MINUTES * 60_000);
 
     return db.transaction(async (tx) => {
       if (client) await assertUnderHoldCap(tx, client, current);
 
-      // The check above can be stale by the time we insert: another guest
-      // may take the same table in between. BOOKINGS_NO_OVERLAP makes the
-      // database the referee, so a lost race fails the insert and we try
-      // the next table.
-      for (const table of candidates) {
-        try {
-          // A savepoint, so losing one table doesn't abort the transaction.
-          const hold = await tx.transaction(async (attempt) => {
-            await clearExpiredHolds(
-              attempt,
-              table.id,
-              request,
+      const hold = await onFirstFreeTable(
+        tx,
+        tables,
+        async (attempt, tableId) => {
+          await clearExpiredHolds(attempt, tableId, request, endTime, current);
+          const [row] = await attempt
+            .insert(bookings)
+            .values({
+              locationId: request.locationId,
+              tableId,
+              serviceDate: request.date,
+              startTime: request.time,
               endTime,
-              current,
-            );
-            const [row] = await attempt
-              .insert(bookings)
-              .values({
-                locationId: request.locationId,
-                tableId: table.id,
-                serviceDate: request.date,
-                startTime: request.time,
-                endTime,
-                partySize: request.partySize,
-                status: "held",
-                holdExpiresAt: expiresAt,
-                holderKey: client?.key ?? null,
-              })
-              .returning({ id: bookings.id });
-            return row;
-          });
-          return toTableHold(hold.id, request, expiresAt);
-        } catch (error) {
-          if (!isOverlapConflict(error)) throw error;
-        }
-      }
-      throw new SlotUnavailableError("That time is no longer available.");
+              partySize: request.partySize,
+              status: "held",
+              holdExpiresAt: expiresAt,
+              holderKey: client?.key ?? null,
+            })
+            .returning({ id: bookings.id });
+          return row;
+        },
+      );
+      return toTableHold(hold.id, request, expiresAt);
     });
   }
 
@@ -450,7 +500,140 @@ export function createDatabaseAvailabilityService(
     }
   }
 
-  return { getAvailability, holdTable, releaseHold, confirmBooking };
+  /**
+   * The confirmed or cancelled booking matching a lookup, and whether it
+   * can still be changed online (confirmed, and not yet started in its
+   * location's timezone).
+   *
+   * @throws {BookingNotFoundError} if nothing matches both reference and
+   *   email; holds have no reference, so they never match.
+   */
+  async function findOwned(lookup: BookingLookup) {
+    const [row] = await db
+      .select({
+        id: bookings.id,
+        reference: bookings.reference,
+        status: bookings.status,
+        locationId: bookings.locationId,
+        date: bookings.serviceDate,
+        time: bookings.startTime,
+        partySize: bookings.partySize,
+        guestName: bookings.guestName,
+        timezone: locations.timezone,
+      })
+      .from(bookings)
+      .innerJoin(locations, eq(locations.id, bookings.locationId))
+      .where(
+        and(
+          eq(bookings.reference, lookup.reference),
+          sql`lower(${bookings.guestEmail}) = lower(${lookup.email})`,
+          inArray(bookings.status, ["confirmed", "cancelled"]),
+        ),
+      );
+    if (!row) throw new BookingNotFoundError(BOOKING_NOT_FOUND_MESSAGE);
+
+    const local = zonedNow(now(), row.timezone);
+    const started =
+      row.date < local.date ||
+      (row.date === local.date && minutesOfDay(row.time) <= local.minutes);
+    const booking: ManagedBooking = {
+      reference: row.reference!,
+      status: row.status === "cancelled" ? "cancelled" : "confirmed",
+      request: {
+        locationId: row.locationId as LocationId,
+        date: row.date,
+        time: row.time.slice(0, 5),
+        partySize: row.partySize,
+      },
+      guestName: row.guestName ?? "",
+      canChange: row.status === "confirmed" && !started,
+    };
+    return { id: row.id, booking };
+  }
+
+  /** {@link findOwned}, for a booking that must still be changeable. */
+  async function findChangeable(lookup: BookingLookup) {
+    const found = await findOwned(lookup);
+    if (!found.booking.canChange) {
+      throw new BookingClosedError(
+        found.booking.status === "cancelled"
+          ? BOOKING_CANCELLED_MESSAGE
+          : BOOKING_STARTED_MESSAGE,
+      );
+    }
+    return found;
+  }
+
+  async function findBooking(lookup: BookingLookup): Promise<ManagedBooking> {
+    return (await findOwned(lookup)).booking;
+  }
+
+  async function getTimesForChange(
+    lookup: BookingLookup,
+    search: Pick<BookingChange, "date" | "partySize">,
+  ): Promise<TimeSlot[]> {
+    const { id, booking } = await findChangeable(lookup);
+    return openTimes({ locationId: booking.request.locationId, ...search }, id);
+  }
+
+  async function changeBooking(
+    lookup: BookingLookup,
+    change: BookingChange,
+  ): Promise<ManagedBooking> {
+    const { id, booking } = await findChangeable(lookup);
+    const request: HoldRequest = {
+      locationId: booking.request.locationId,
+      date: change.date,
+      time: change.time,
+      partySize: change.partySize,
+    };
+    const { current, tables, endTime } = await freeTablesFor(request, id);
+
+    return db.transaction(async (tx) => {
+      // One UPDATE per table: the exclusion constraint checks the moved row
+      // against every other booking, but never against its own old seating.
+      await onFirstFreeTable(tx, tables, async (attempt, tableId) => {
+        await clearExpiredHolds(attempt, tableId, request, endTime, current);
+        const [row] = await attempt
+          .update(bookings)
+          .set({
+            tableId,
+            serviceDate: request.date,
+            startTime: request.time,
+            endTime,
+            partySize: request.partySize,
+          })
+          .where(and(eq(bookings.id, id), eq(bookings.status, "confirmed")))
+          .returning({ id: bookings.id });
+        // Cancelled in the meantime, e.g. from another tab.
+        if (!row) throw new BookingClosedError(BOOKING_CANCELLED_MESSAGE);
+        return row;
+      });
+      return { ...booking, request };
+    });
+  }
+
+  async function cancelBooking(lookup: BookingLookup): Promise<ManagedBooking> {
+    const { id, booking } = await findChangeable(lookup);
+    const [row] = await db
+      .update(bookings)
+      .set({ status: "cancelled", cancelledAt: now() })
+      .where(and(eq(bookings.id, id), eq(bookings.status, "confirmed")))
+      .returning({ id: bookings.id });
+    if (!row) throw new BookingClosedError(BOOKING_CANCELLED_MESSAGE);
+    return { ...booking, status: "cancelled", canChange: false };
+  }
+
+  return {
+    getAvailability,
+    holdTable,
+    releaseHold,
+    confirmBooking,
+    findBooking,
+    getTimesForChange,
+    changeBooking,
+    cancelBooking,
+  };
 }
 
 function toTableHold(
