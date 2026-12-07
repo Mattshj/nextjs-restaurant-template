@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 
 import { HOLD_EXPIRED_MESSAGE, HoldExpiredError } from "@/lib/booking";
 import type {
-  AvailabilityService,
+  BookingFlowService,
   GuestDetails,
   HoldRequest,
   TableHold,
@@ -24,7 +24,7 @@ import type {
  * Release errors are ignored: every hold expires on its own (`HOLD_MINUTES`),
  * so a failed release only delays freeing the table.
  */
-export function useTableHold(service: AvailabilityService) {
+export function useTableHold(service: BookingFlowService) {
   const currentHold = useRef<TableHold | null>(null);
   // Bumped by every hold/release call; a response is only used if no newer
   // call happened while it was in flight.

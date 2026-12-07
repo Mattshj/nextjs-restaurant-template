@@ -8,11 +8,12 @@ afterEach(() => {
 });
 
 describe("sitemap", () => {
-  it("lists the homepage under the configured site URL", () => {
+  it("lists every page under the configured site URL", () => {
     vi.stubEnv("SITE_URL", "https://hearthwick.example");
 
     expect(sitemap().map((entry) => entry.url)).toEqual([
       "https://hearthwick.example/",
+      "https://hearthwick.example/manage-booking",
     ]);
   });
 });

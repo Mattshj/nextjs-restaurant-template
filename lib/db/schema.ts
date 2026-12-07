@@ -150,6 +150,7 @@ export const bookings = pgTable(
     /** Special requests, e.g. a high chair or an allergy. */
     notes: text("notes"),
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -185,6 +186,11 @@ export const bookings = pgTable(
     check(
       "bookings_confirmed_details",
       sql`${table.status} <> 'confirmed' or (${table.guestName} is not null and ${table.reference} is not null and ${table.confirmedAt} is not null)`,
+    ),
+    // Cancelled bookings say when, and only they do.
+    check(
+      "bookings_cancelled_at",
+      sql`(${table.status} = 'cancelled') = (${table.cancelledAt} is not null)`,
     ),
     check("bookings_notes_length", sql`char_length(${table.notes}) <= 500`),
   ],

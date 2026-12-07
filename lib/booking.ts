@@ -3,6 +3,8 @@ import { addDays, format, isValid, parse } from "date-fns";
 import { locations } from "@/lib/data/locations";
 import type {
   AvailabilityRequest,
+  BookingChange,
+  BookingLookup,
   GuestDetails,
   GuestDetailsErrors,
   HoldRequest,
@@ -387,4 +389,133 @@ export function generateReference(): string {
 /** A reference as guests see it, e.g. `"7K3Q9P"` → `"HW-7K3Q9P"`. */
 export function formatReference(reference: string): string {
   return `HW-${reference}`;
+}
+
+/** Thrown when no booking matches a reference and email. */
+export class BookingNotFoundError extends Error {
+  override name = "BookingNotFoundError";
+}
+
+/** Thrown when a booking can no longer be changed online: cancelled or started. */
+export class BookingClosedError extends Error {
+  override name = "BookingClosedError";
+}
+
+// One message whichever part is wrong, so a reference can't be confirmed
+// by trying emails, or the other way round.
+export const BOOKING_NOT_FOUND_MESSAGE =
+  "We couldn't find a booking with that reference and email. Check both and try again.";
+export const BOOKING_CANCELLED_MESSAGE = "This booking has been cancelled.";
+export const BOOKING_STARTED_MESSAGE =
+  "This booking has already started, so it can't be changed online. Please contact the restaurant.";
+
+/**
+ * Requests on the manage-booking page one client may make per window.
+ * Each request proves ownership with a reference and email, so this is
+ * what stops references being guessed.
+ */
+export const MANAGE_ATTEMPTS_PER_WINDOW = 30;
+export const MANAGE_ATTEMPT_WINDOW_MINUTES = 10;
+
+/**
+ * Normalises a reference as a guest might type it: `"hw-7k3q9p"`,
+ * `" HW 7K3Q9P "` and `"7k3q9p"` all become `"7K3Q9P"`.
+ *
+ * @returns the reference, or `null` if it can't be one.
+ */
+export function parseReference(value: string): string | null {
+  const compact = value.toUpperCase().replace(/[\s-]/g, "");
+  // Only an extra "HW": a reference can itself start with H and W.
+  const reference =
+    compact.length === REFERENCE_LENGTH + 2 && compact.startsWith("HW")
+      ? compact.slice(2)
+      : compact;
+  return new RegExp(`^[${REFERENCE_ALPHABET}]{${REFERENCE_LENGTH}}$`).test(
+    reference,
+  )
+    ? reference
+    : null;
+}
+
+/**
+ * Turns untrusted input into a booking lookup.
+ *
+ * @throws {BookingRequestError} if a field is missing or not text.
+ * @throws {BookingNotFoundError} if the reference can't be one, with the
+ *   same message as a lookup that finds nothing.
+ */
+export function parseBookingLookup(input: unknown): BookingLookup {
+  const fields = toRecord(input);
+  const reference = fields.get("reference");
+  const email = fields.get("email");
+  if (typeof reference !== "string" || typeof email !== "string") {
+    throw new BookingRequestError("Invalid booking lookup.");
+  }
+  const parsed = parseReference(reference);
+  if (!parsed || !email.trim()) {
+    throw new BookingNotFoundError(BOOKING_NOT_FOUND_MESSAGE);
+  }
+  return { reference: parsed, email: email.trim() };
+}
+
+/**
+ * Turns untrusted input into a search for new times for a booking. Only
+ * checks types; the service applies the booking rules.
+ *
+ * @throws {BookingRequestError} unless `date` is text and `partySize` a number.
+ */
+export function parseChangeSearch(
+  input: unknown,
+): Pick<BookingChange, "date" | "partySize"> {
+  const fields = toRecord(input);
+  const date = fields.get("date");
+  const partySize = fields.get("partySize");
+  if (typeof date !== "string" || typeof partySize !== "number") {
+    throw new BookingRequestError("Invalid booking change.");
+  }
+  return { date, partySize };
+}
+
+/**
+ * {@link parseChangeSearch} plus a text `time`.
+ *
+ * @throws {BookingRequestError} if any field is missing or has the wrong type.
+ */
+export function parseBookingChange(input: unknown): BookingChange {
+  const search = parseChangeSearch(input);
+  const time = toRecord(input).get("time");
+  if (typeof time !== "string") {
+    throw new BookingRequestError("Invalid booking change.");
+  }
+  return { ...search, time };
+}
+
+/** Thrown when a client makes too many manage-booking requests in a window. */
+export class TooManyAttemptsError extends Error {
+  override name = "TooManyAttemptsError";
+}
+
+export const TOO_MANY_MANAGE_ATTEMPTS_MESSAGE =
+  "Too many attempts. Please wait a few minutes and try again.";
+
+/** Errors whose message is written for the guest. */
+const guestFacingErrors = [
+  BookingRequestError,
+  SlotUnavailableError,
+  HoldLimitError,
+  HoldExpiredError,
+  BookingNotFoundError,
+  BookingClosedError,
+  TooManyAttemptsError,
+];
+
+/**
+ * What to tell the guest about a failed request: booking errors explain
+ * themselves; anything else (a lost connection, a server error) gets a
+ * generic message, so internal details never reach the page.
+ */
+export function messageForGuest(error: unknown): string {
+  return guestFacingErrors.some((ErrorClass) => error instanceof ErrorClass)
+    ? (error as Error).message
+    : "Something went wrong. Please try again.";
 }

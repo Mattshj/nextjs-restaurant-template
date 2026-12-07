@@ -1,6 +1,11 @@
 import { getDay } from "date-fns";
 
 import {
+  BOOKING_CANCELLED_MESSAGE,
+  BOOKING_NOT_FOUND_MESSAGE,
+  BOOKING_STARTED_MESSAGE,
+  BookingClosedError,
+  BookingNotFoundError,
   HOLD_EXPIRED_MESSAGE,
   HOLD_MINUTES,
   HoldExpiredError,
@@ -20,13 +25,22 @@ import {
 import type {
   AvailabilityRequest,
   AvailabilityService,
+  BookingChange,
+  BookingLookup,
   ConfirmedBooking,
   GuestDetails,
   HoldClient,
   HoldRequest,
+  ManagedBooking,
   TableHold,
   TimeSlot,
 } from "@/lib/types";
+
+/** A confirmed or cancelled booking, as the mock keeps it. */
+type MockBooking = ConfirmedBooking & {
+  email: string;
+  status: "confirmed" | "cancelled";
+};
 
 type MockAvailabilityOptions = {
   /** Clock for "today" and same-day cut-offs. Defaults to the real time. */
@@ -49,7 +63,10 @@ type MockAvailabilityOptions = {
  *   not expired), holding the same slot again fails, as it would for a
  *   second guest. Availability doesn't hide held slots; the clash is
  *   reported when holding, like a real race between two guests.
- * - Confirming a live hold makes it a booking whose slot stays taken.
+ * - Confirming a live hold makes it a booking whose slot stays taken
+ *   until it is cancelled. Bookings can be found by reference and email
+ *   (any case), then moved to another open slot or cancelled until they
+ *   start.
  * - A client can have at most {@link MAX_LIVE_HOLDS_PER_CLIENT} live
  *   holds, as with the database service.
  *
@@ -63,8 +80,8 @@ export function createMockAvailabilityService({
   const activeHolds = new Map<string, TableHold>();
   /** Client key of each active hold made for a client, by hold id. */
   const holders = new Map<string, string>();
-  /** Confirmed bookings, by id; their slots stay taken. */
-  const confirmed = new Map<string, ConfirmedBooking>();
+  /** Confirmed and cancelled bookings, by id. Confirmed ones keep their slot. */
+  const confirmed = new Map<string, MockBooking>();
   let holdCount = 0;
 
   async function getAvailability(
@@ -119,8 +136,12 @@ export function createMockAvailabilityService({
     }
   }
 
-  function isHeld(request: HoldRequest) {
-    return [...activeHolds.values(), ...confirmed.values()].some((booking) =>
+  /** Whether a hold or another confirmed booking has the slot. */
+  function isHeld(request: HoldRequest, ignoreId?: string) {
+    const bookings = [...confirmed.values()].filter(
+      (booking) => booking.status === "confirmed" && booking.id !== ignoreId,
+    );
+    return [...activeHolds.values(), ...bookings].some((booking) =>
       isSameSlot(booking.request, request),
     );
   }
@@ -146,11 +167,111 @@ export function createMockAvailabilityService({
       request: hold.request,
       guestName: details.name,
     };
-    confirmed.set(booking.id, booking);
+    confirmed.set(booking.id, {
+      ...booking,
+      email: details.email,
+      status: "confirmed",
+    });
     return booking;
   }
 
-  return { getAvailability, holdTable, releaseHold, confirmBooking };
+  /** @throws {BookingNotFoundError} unless reference and email both match. */
+  function findOwned(lookup: BookingLookup): MockBooking {
+    const booking = [...confirmed.values()].find(
+      (candidate) =>
+        candidate.reference === lookup.reference &&
+        candidate.email.toLowerCase() === lookup.email.toLowerCase(),
+    );
+    if (!booking) throw new BookingNotFoundError(BOOKING_NOT_FOUND_MESSAGE);
+    return booking;
+  }
+
+  function toManaged(booking: MockBooking): ManagedBooking {
+    const current = now();
+    const today = toIsoDate(current);
+    const minutes = current.getHours() * 60 + current.getMinutes();
+    const { date, time } = booking.request;
+    const started =
+      date < today || (date === today && minutesOfDay(time) <= minutes);
+    return {
+      reference: booking.reference,
+      status: booking.status,
+      request: booking.request,
+      guestName: booking.guestName,
+      canChange: booking.status === "confirmed" && !started,
+    };
+  }
+
+  /** @throws {BookingClosedError} if the booking is cancelled or has started. */
+  function findChangeable(lookup: BookingLookup): MockBooking {
+    const booking = findOwned(lookup);
+    if (!toManaged(booking).canChange) {
+      throw new BookingClosedError(
+        booking.status === "cancelled"
+          ? BOOKING_CANCELLED_MESSAGE
+          : BOOKING_STARTED_MESSAGE,
+      );
+    }
+    return booking;
+  }
+
+  async function findBooking(lookup: BookingLookup): Promise<ManagedBooking> {
+    await wait(delayMs);
+    return toManaged(findOwned(lookup));
+  }
+
+  async function getTimesForChange(
+    lookup: BookingLookup,
+    search: Pick<BookingChange, "date" | "partySize">,
+  ): Promise<TimeSlot[]> {
+    await wait(delayMs);
+    const booking = findChangeable(lookup);
+    const request = { locationId: booking.request.locationId, ...search };
+    const current = now();
+    assertValidRequest(request, toIsoDate(current));
+    return openTimes(request, current).map((time) => ({ time }));
+  }
+
+  async function changeBooking(
+    lookup: BookingLookup,
+    change: BookingChange,
+  ): Promise<ManagedBooking> {
+    await wait(delayMs);
+    const booking = findChangeable(lookup);
+    const request: HoldRequest = {
+      locationId: booking.request.locationId,
+      ...change,
+    };
+    const current = now();
+    assertValidHoldRequest(request, toIsoDate(current));
+    dropExpiredHolds(current);
+    if (
+      !openTimes(request, current).includes(request.time) ||
+      isHeld(request, booking.id)
+    ) {
+      throw new SlotUnavailableError("That time is no longer available.");
+    }
+    booking.request = request;
+    return toManaged(booking);
+  }
+
+  async function cancelBooking(lookup: BookingLookup): Promise<ManagedBooking> {
+    await wait(delayMs);
+    const booking = findChangeable(lookup);
+    booking.status = "cancelled";
+    return toManaged(booking);
+  }
+
+  return {
+    getAvailability,
+    holdTable,
+    releaseHold,
+    confirmBooking,
+    findBooking,
+    getTimesForChange,
+    changeBooking,
+    cancelBooking,
+  };
 }
 
 function isSameSlot(a: HoldRequest, b: HoldRequest) {

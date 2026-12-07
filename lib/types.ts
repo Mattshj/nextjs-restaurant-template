@@ -78,6 +78,33 @@ export type ConfirmedBooking = {
 };
 
 /**
+ * What a guest gives to find their booking: proof of ownership until
+ * bookings can be managed from a signed-in account or an emailed link.
+ */
+export type BookingLookup = {
+  /** Without the `HW-` prefix, upper case, e.g. `"7K3Q9P"`. */
+  reference: string;
+  email: string;
+};
+
+/** A booking as its guest sees it when managing it. */
+export type ManagedBooking = {
+  reference: string;
+  status: "confirmed" | "cancelled";
+  request: HoldRequest;
+  guestName: string;
+  /** Whether it can still be changed or cancelled online: confirmed and not yet started. */
+  canChange: boolean;
+};
+
+/** A new date, time and party size for a booking, at the same location. */
+export type BookingChange = {
+  date: string;
+  time: string;
+  partySize: number;
+};
+
+/**
  * Who is asking for a hold. Set on the server only (from the request, never
  * from guest input), so per-client limits apply.
  */
@@ -117,6 +144,40 @@ export type AvailabilityService = {
     holdId: string,
     details: GuestDetails,
   ): Promise<ConfirmedBooking>;
+  /**
+   * Finds a confirmed or cancelled booking by reference and email (any
+   * case).
+   *
+   * @throws {BookingNotFoundError} if nothing matches both.
+   */
+  findBooking(lookup: BookingLookup): Promise<ManagedBooking>;
+  /**
+   * Open start times for moving a booking to another date or party size at
+   * its location. The booking's own seating counts as free.
+   *
+   * @throws {BookingNotFoundError | BookingClosedError} if the booking
+   *   can't be found or changed.
+   */
+  getTimesForChange(
+    lookup: BookingLookup,
+    search: Pick<BookingChange, "date" | "partySize">,
+  ): Promise<TimeSlot[]>;
+  /**
+   * Moves a booking to a new date, time or party size.
+   *
+   * @throws {SlotUnavailableError} if no table is free then;
+   *   {@link BookingNotFoundError} or {@link BookingClosedError} as above.
+   */
+  changeBooking(
+    lookup: BookingLookup,
+    change: BookingChange,
+  ): Promise<ManagedBooking>;
+  /**
+   * Cancels a booking and frees its table.
+   *
+   * @throws {BookingNotFoundError | BookingClosedError} as above.
+   */
+  cancelBooking(lookup: BookingLookup): Promise<ManagedBooking>;
 };
 
 /**
@@ -132,3 +193,15 @@ export type RateLimiter = {
    */
   consume(key: string): Promise<boolean>;
 };
+
+/** The part of {@link AvailabilityService} the booking form uses. */
+export type BookingFlowService = Pick<
+  AvailabilityService,
+  "getAvailability" | "holdTable" | "releaseHold" | "confirmBooking"
+>;
+
+/** The part of {@link AvailabilityService} the manage-booking page uses. */
+export type ManageBookingService = Pick<
+  AvailabilityService,
+  "findBooking" | "getTimesForChange" | "changeBooking" | "cancelBooking"
+>;

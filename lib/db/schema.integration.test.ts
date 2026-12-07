@@ -231,7 +231,11 @@ describe("schema constraints", () => {
       const table = await tableAt("downtown");
 
       await db.insert(bookings).values([
-        { ...bookingFor(table), status: "cancelled" },
+        {
+          ...bookingFor(table),
+          status: "cancelled",
+          cancelledAt: new Date("2026-12-02T09:00:00Z"),
+        },
         { ...bookingFor(table), status: "confirmed" },
       ]);
 
@@ -286,6 +290,24 @@ describe("schema constraints", () => {
         }),
       ).rejects.toThrow();
     });
+  });
+
+  it("records when a booking was cancelled, and only for cancelled ones", async () => {
+    const table = await tableAt("downtown");
+    const cancelledAt = new Date("2026-12-02T09:00:00Z");
+
+    await expect(
+      db.insert(bookings).values({
+        ...bookingFor(table),
+        status: "cancelled",
+        cancelledAt: null,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      db
+        .insert(bookings)
+        .values({ ...bookingFor(table), status: "confirmed", cancelledAt }),
+    ).rejects.toThrow();
   });
 
   it("rejects a table with more than 12 seats", async () => {

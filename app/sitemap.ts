@@ -13,5 +13,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "weekly",
       priority: 1,
     },
+    {
+      url: absoluteUrl("/manage-booking"),
+      changeFrequency: "yearly",
+      priority: 0.3,
+    },
   ];
 }

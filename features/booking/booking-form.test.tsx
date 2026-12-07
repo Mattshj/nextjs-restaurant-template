@@ -13,7 +13,7 @@ import {
 } from "@/lib/booking";
 import { createMockAvailabilityService } from "@/lib/mock/availability";
 import type {
-  AvailabilityService,
+  BookingFlowService,
   HoldRequest,
   LocationId,
   TableHold,
@@ -41,7 +41,7 @@ function renderForm({
   onLocationChange,
 }: {
   locationId?: LocationId;
-  service?: AvailabilityService;
+  service?: BookingFlowService;
   onLocationChange?: (id: LocationId) => void;
 } = {}) {
   const user = userEvent.setup();
@@ -134,7 +134,7 @@ describe("BookingForm", () => {
   });
 
   it("shows a friendly error when the search fails", async () => {
-    const service: AvailabilityService = {
+    const service: BookingFlowService = {
       getAvailability: () => Promise.reject(new Error("Network down")),
       holdTable: () => Promise.reject(new Error("unused")),
       releaseHold: () => Promise.resolve(),
@@ -153,7 +153,7 @@ describe("BookingForm", () => {
   it("ignores a slow response to an earlier search", async () => {
     const responses = [deferred<TimeSlot[]>(), deferred<TimeSlot[]>()];
     let call = 0;
-    const service: AvailabilityService = {
+    const service: BookingFlowService = {
       getAvailability: () => responses[call++].promise,
       holdTable: () => Promise.reject(new Error("unused")),
       releaseHold: () => Promise.resolve(),
@@ -282,6 +282,30 @@ describe("BookingForm", () => {
         ).not.toBeInTheDocument();
       });
 
+      it("links to the manage page and drops the hold toast once confirmed", async () => {
+        const { user } = await holdFirstTime();
+        await fillDetails(user);
+
+        await user.click(
+          screen.getByRole("button", { name: "Confirm booking" }),
+        );
+
+        const link = await screen.findByRole("link", {
+          name: "Manage this booking",
+        });
+        expect(link).toHaveAttribute(
+          "href",
+          expect.stringMatching(
+            /^\/manage-booking\?reference=[2-9A-HJ-NP-Z]{6}$/,
+          ),
+        );
+        await waitFor(() =>
+          expect(
+            screen.queryByText("Table held for 10 minutes"),
+          ).not.toBeInTheDocument(),
+        );
+      });
+
       it("explains each missing detail and focuses the first one", async () => {
         const { service } = spiedService();
         const confirmBooking = vi.spyOn(service, "confirmBooking");
@@ -377,7 +401,7 @@ describe("BookingForm", () => {
     it("releases a hold that arrives after a newer choice", async () => {
       const pending = new Map<string, ReturnType<typeof deferred<TableHold>>>();
       const releaseHold = vi.fn(() => Promise.resolve());
-      const service: AvailabilityService = {
+      const service: BookingFlowService = {
         getAvailability: () =>
           Promise.resolve([{ time: "18:00" }, { time: "19:00" }]),
         holdTable: (request: HoldRequest) => {

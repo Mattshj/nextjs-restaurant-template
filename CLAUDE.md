@@ -4,7 +4,7 @@
 
 Website and booking platform for **Hearthwick**, a fictional multi-location restaurant group: a concept project by MapleCatch Solutions. It is a portfolio piece, so code quality, tests and git history are part of the deliverable.
 
-The long-term goal is real engineering depth: a booking engine that handles many concurrent users, a host dashboard, CRM and analytics. See [docs/architecture/c4.md](docs/architecture/c4.md) for the target architecture. Today the project has the foundation, the homepage UI and online booking: guests find a time, hold a table, give their details and get a booking reference, through Server Actions backed by PostgreSQL.
+The long-term goal is real engineering depth: a booking engine that handles many concurrent users, a host dashboard, CRM and analytics. See [docs/architecture/c4.md](docs/architecture/c4.md) for the target architecture. Today the project has the foundation, the homepage UI and online booking: guests find a time, hold a table, give their details and get a booking reference, then change or cancel the booking at `/manage-booking` with that reference and their email, through Server Actions backed by PostgreSQL.
 
 ## Stack and commands
 
@@ -35,7 +35,7 @@ Run lint, typecheck, tests and format check before every commit. CI (`.github/wo
 app/                 Routes, root layout, globals.css (design tokens)
 components/ui/       shadcn components, restyled to Hearthwick
 components/          Shared layout pieces (SiteHeader, SiteFooter, SectionHeader)
-features/<feature>/  Feature compositions, e.g. features/booking, features/home
+features/<feature>/  Feature compositions, e.g. features/booking, features/manage-booking, features/home
 lib/                 Utilities (cn), shared types and static content
 lib/mock/            In-memory availability service for unit tests and demos without a database
 lib/availability.ts  The one place that picks the availability service (server-only)
@@ -100,8 +100,8 @@ The approved homepage design is [docs/design-reference/homepage-design-reference
 - Accessibility: semantic HTML, a label on every input, visible focus, full keyboard support, WCAG AA contrast, `prefers-reduced-motion` respected.
 - Responsive and mobile-first; check at 375px, 768px and 1440px.
 - **Don't invent content.** Keep `[PRICE]`, `[ADDRESS]` and photo placeholders until real content is provided. No real people's names, photos, phone numbers or addresses.
-- Availability sits behind a typed interface (`AvailabilityService` in `lib/types.ts`). On the server, `lib/availability.ts` picks the PostgreSQL service (`lib/db/availability.ts`) or the mock (`AVAILABILITY_SOURCE=mock`). In the browser, the booking form reaches it through the Server Actions in `features/booking/actions.ts`, so the UI never changes when the source does. Booking rules (party size, booking window, hold length, same-day notice, per-client hold limits) live in `lib/booking.ts`. Guests don't sign in, so per-client limits key on `getClientKey()` (`lib/client-key.ts`), a keyed hash of the IP address; never store raw addresses.
-- Server Actions take `unknown` arguments, parse them with the helpers in `lib/booking.ts`, and return expected failures as values (`ActionResult`), because production builds hide thrown error messages.
+- Availability sits behind a typed interface (`AvailabilityService` in `lib/types.ts`). On the server, `lib/availability.ts` picks the PostgreSQL service (`lib/db/availability.ts`) or the mock (`AVAILABILITY_SOURCE=mock`). In the browser, the booking form and the manage-booking page reach it through the Server Actions in `features/booking/actions.ts` and `features/manage-booking/actions.ts`, each typed with only the part it uses (`BookingFlowService`, `ManageBookingService`), so the UI never changes when the source does. Booking rules (party size, booking window, hold length, same-day notice, per-client hold limits) live in `lib/booking.ts`. Guests don't sign in, so per-client limits key on `getClientKey()` (`lib/client-key.ts`), a keyed hash of the IP address; never store raw addresses. A booking is managed by reference plus email: every manage action re-checks both, counts towards the manage rate limit, and answers any mismatch with the same `BookingNotFoundError` message.
+- Server Actions take `unknown` arguments, parse them with the helpers in `lib/booking.ts`, and return expected failures as values (`ActionResult`), because production builds hide thrown error messages. In the UI, show failures with `messageForGuest(error)` (`lib/booking.ts`), which hides anything that isn't a booking error.
 - State that belongs in the URL (e.g. the booking location, `?location=`) is read with `useSearchParams` inside `<Suspense>`, so the rest of the page stays prerendered.
 - Tests are colocated as `*.test.ts(x)` and query by role, label or text.
 - Database rules live in the schema as constraints (checks, composite foreign keys), not only in application code, and each one has an integration test. Schema changes go through `pnpm db:generate`; never edit generated files in `drizzle/`. What the schema builder can't express (e.g. the `bookings_no_overlap` exclusion constraint) goes in a migration created with `pnpm db:generate --custom --name <change>`, documented next to the table in `lib/db/schema.ts`.

@@ -3,6 +3,8 @@ import "server-only";
 import {
   HOLD_ATTEMPTS_PER_WINDOW,
   HOLD_ATTEMPT_WINDOW_MINUTES,
+  MANAGE_ATTEMPTS_PER_WINDOW,
+  MANAGE_ATTEMPT_WINDOW_MINUTES,
 } from "@/lib/booking";
 import { getDb } from "@/lib/db";
 import { createDatabaseAvailabilityService } from "@/lib/db/availability";
@@ -12,7 +14,6 @@ import { createMemoryRateLimiter } from "@/lib/mock/rate-limit";
 import type { AvailabilityService, RateLimiter } from "@/lib/types";
 
 let service: AvailabilityService | undefined;
-let holdRateLimiter: RateLimiter | undefined;
 
 /**
  * The availability service behind the booking Server Actions, and the single
@@ -32,22 +33,47 @@ export function getAvailabilityService(): AvailabilityService {
   return service;
 }
 
+const rateLimiters = new Map<string, RateLimiter>();
+
 /**
  * Limits hold attempts per client ({@link HOLD_ATTEMPTS_PER_WINDOW} per
- * {@link HOLD_ATTEMPT_WINDOW_MINUTES} minutes). Stored with the availability
- * source: in PostgreSQL, shared by every server instance, or in memory with
- * the mock.
+ * {@link HOLD_ATTEMPT_WINDOW_MINUTES} minutes).
  */
 export function getHoldRateLimiter(): RateLimiter {
-  const options = {
-    limit: HOLD_ATTEMPTS_PER_WINDOW,
-    windowMinutes: HOLD_ATTEMPT_WINDOW_MINUTES,
-  };
-  holdRateLimiter ??=
-    availabilitySource() === "mock"
-      ? createMemoryRateLimiter(options)
-      : createDatabaseRateLimiter(getDb(), { name: "hold", ...options });
-  return holdRateLimiter;
+  return rateLimiter(
+    "hold",
+    HOLD_ATTEMPTS_PER_WINDOW,
+    HOLD_ATTEMPT_WINDOW_MINUTES,
+  );
+}
+
+/**
+ * Limits manage-booking requests per client ({@link MANAGE_ATTEMPTS_PER_WINDOW}
+ * per {@link MANAGE_ATTEMPT_WINDOW_MINUTES} minutes), so references can't
+ * be guessed.
+ */
+export function getManageRateLimiter(): RateLimiter {
+  return rateLimiter(
+    "manage",
+    MANAGE_ATTEMPTS_PER_WINDOW,
+    MANAGE_ATTEMPT_WINDOW_MINUTES,
+  );
+}
+
+/**
+ * A named rate limiter, stored with the availability source: in
+ * PostgreSQL, shared by every server instance, or in memory with the mock.
+ */
+function rateLimiter(name: string, limit: number, windowMinutes: number) {
+  let limiter = rateLimiters.get(name);
+  if (!limiter) {
+    limiter =
+      availabilitySource() === "mock"
+        ? createMemoryRateLimiter({ limit, windowMinutes })
+        : createDatabaseRateLimiter(getDb(), { name, limit, windowMinutes });
+    rateLimiters.set(name, limiter);
+  }
+  return limiter;
 }
 
 /** @throws if `AVAILABILITY_SOURCE` is set to anything else. */

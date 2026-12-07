@@ -12,6 +12,10 @@ import {
 } from "vitest";
 
 import {
+  BOOKING_CANCELLED_MESSAGE,
+  BOOKING_NOT_FOUND_MESSAGE,
+  BOOKING_STARTED_MESSAGE,
+  BookingClosedError,
   BookingRequestError,
   HoldExpiredError,
   HoldLimitError,
@@ -75,6 +79,7 @@ async function bookTable(
     guestName: "Test Guest",
     reference: randomUUID().slice(0, 6),
     confirmedAt: NOON,
+    cancelledAt: status === "cancelled" ? NOON : null,
   });
 }
 
@@ -483,5 +488,205 @@ describe("confirmBooking", () => {
     await service.releaseHold(hold.id);
 
     expect(await db.$count(bookings, eq(bookings.status, "confirmed"))).toBe(1);
+  });
+});
+
+describe("managing a booking", () => {
+  const guest = {
+    name: "Alex Doe",
+    email: "Alex@Example.com",
+    phone: "416 555 0199",
+    notes: "",
+  };
+
+  /** Holds and confirms `request`; returns the guest's lookup for it. */
+  async function book(request: HoldRequest, at = service) {
+    const hold = await at.holdTable(request);
+    const booking = await at.confirmBooking(hold.id, guest);
+    return {
+      id: hold.id,
+      lookup: { reference: booking.reference, email: guest.email },
+    };
+  }
+
+  // Friday 19:00 in Toronto is midnight UTC.
+  const FRIDAY_START = new Date("2026-12-05T00:00:00Z");
+  const smallParty: HoldRequest = {
+    locationId: "old-town",
+    date: FRIDAY,
+    partySize: 2,
+    time: "19:00",
+  };
+
+  describe("findBooking", () => {
+    it("finds a booking by reference and email in any case", async () => {
+      const { lookup } = await book(largeParty);
+
+      expect(
+        await service.findBooking({ ...lookup, email: "alex@EXAMPLE.com" }),
+      ).toEqual({
+        reference: lookup.reference,
+        status: "confirmed",
+        request: largeParty,
+        guestName: "Alex Doe",
+        canChange: true,
+      });
+    });
+
+    it("gives the same error for a wrong email or a wrong reference", async () => {
+      const { lookup } = await book(largeParty);
+      const otherReference =
+        lookup.reference === "222222" ? "333333" : "222222";
+
+      for (const attempt of [
+        { ...lookup, email: "someone@example.com" },
+        { ...lookup, reference: otherReference },
+      ]) {
+        await expect(service.findBooking(attempt)).rejects.toThrow(
+          BOOKING_NOT_FOUND_MESSAGE,
+        );
+      }
+    });
+
+    it("decides whether it has started in the location's timezone", async () => {
+      const { lookup } = await book(largeParty);
+
+      // 23:59 UTC is still 18:59 in Toronto, a minute before the booking.
+      const justBefore = serviceAt(new Date("2026-12-04T23:59:00Z"));
+      expect((await justBefore.findBooking(lookup)).canChange).toBe(true);
+
+      const started = serviceAt(FRIDAY_START);
+      expect((await started.findBooking(lookup)).canChange).toBe(false);
+      await expect(
+        started.changeBooking(lookup, { ...largeParty, time: "21:00" }),
+      ).rejects.toThrow(BOOKING_STARTED_MESSAGE);
+      await expect(started.cancelBooking(lookup)).rejects.toThrow(
+        BookingClosedError,
+      );
+    });
+  });
+
+  describe("getTimesForChange", () => {
+    it("counts the booking's own seating as free", async () => {
+      const { lookup } = await book(largeParty);
+
+      // Others see only 21:00 on the one 12-seat table; its guest sees all.
+      expect(await times("old-town", 10)).toEqual(["21:00"]);
+      const open = await service.getTimesForChange(lookup, {
+        date: FRIDAY,
+        partySize: 10,
+      });
+      expect(open.map((slot) => slot.time)).toEqual([...SERVICE_TIMES]);
+    });
+
+    it("applies the booking rules to the search", async () => {
+      const { lookup } = await book(largeParty);
+
+      await expect(
+        service.getTimesForChange(lookup, {
+          date: "2026-11-01",
+          partySize: 10,
+        }),
+      ).rejects.toThrow(BookingRequestError);
+    });
+  });
+
+  describe("changeBooking", () => {
+    it("moves a booking onto its own old seating", async () => {
+      const { id, lookup } = await book(largeParty);
+
+      // 19:30–21:30 overlaps 19:00–21:00 on the only table that fits.
+      const moved = await service.changeBooking(lookup, {
+        date: FRIDAY,
+        time: "19:30",
+        partySize: 12,
+      });
+
+      expect(moved).toMatchObject({
+        status: "confirmed",
+        request: { ...largeParty, time: "19:30", partySize: 12 },
+      });
+      const [row] = await db.select().from(bookings).where(eq(bookings.id, id));
+      expect(row).toMatchObject({
+        startTime: "19:30:00",
+        endTime: "21:30:00",
+        partySize: 12,
+        status: "confirmed",
+      });
+      expect(await db.$count(bookings)).toBe(1);
+    });
+
+    it("moves a booking to another table when the party grows", async () => {
+      const { id, lookup } = await book(smallParty);
+
+      await service.changeBooking(lookup, { ...smallParty, partySize: 10 });
+
+      const [row] = await db.select().from(bookings).where(eq(bookings.id, id));
+      const [table] = await db
+        .select()
+        .from(diningTables)
+        .where(eq(diningTables.id, row.tableId));
+      expect(table.seats).toBe(12);
+    });
+
+    it("refuses a time when every table that fits is taken", async () => {
+      await book(largeParty);
+      const { lookup } = await book(smallParty);
+
+      await expect(
+        service.changeBooking(lookup, { ...smallParty, partySize: 10 }),
+      ).rejects.toThrow(SlotUnavailableError);
+    });
+
+    it("gives the last table to exactly one of two guests moving at once", async () => {
+      const first = await book(smallParty);
+      const second = await book({ ...smallParty, time: "21:00" });
+
+      const results = await Promise.allSettled(
+        [first, second].map(({ lookup }) =>
+          service.changeBooking(lookup, {
+            date: FRIDAY,
+            time: "17:30",
+            partySize: 10,
+          }),
+        ),
+      );
+
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      const rejected = results.find((r) => r.status === "rejected");
+      expect(rejected?.reason).toBeInstanceOf(SlotUnavailableError);
+    });
+  });
+
+  describe("cancelBooking", () => {
+    it("cancels the booking, records when, and frees the table", async () => {
+      const { id, lookup } = await book(largeParty);
+
+      const cancelled = await service.cancelBooking(lookup);
+
+      expect(cancelled).toMatchObject({
+        status: "cancelled",
+        canChange: false,
+      });
+      const [row] = await db.select().from(bookings).where(eq(bookings.id, id));
+      expect(row).toMatchObject({ status: "cancelled", cancelledAt: NOON });
+      expect(await times("old-town", 10)).toEqual([...SERVICE_TIMES]);
+      // Still found, so the guest can see what happened to it.
+      expect(await service.findBooking(lookup)).toMatchObject({
+        status: "cancelled",
+      });
+    });
+
+    it("refuses to change or cancel it again", async () => {
+      const { lookup } = await book(largeParty);
+      await service.cancelBooking(lookup);
+
+      await expect(service.cancelBooking(lookup)).rejects.toThrow(
+        BOOKING_CANCELLED_MESSAGE,
+      );
+      await expect(
+        service.changeBooking(lookup, { ...largeParty, time: "21:00" }),
+      ).rejects.toThrow(BookingClosedError);
+    });
   });
 });

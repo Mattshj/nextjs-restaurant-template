@@ -1,17 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { addDays, format, startOfToday } from "date-fns";
-import { CalendarIcon } from "lucide-react";
+import { format } from "date-fns";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -21,16 +14,13 @@ import {
 } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
-  BOOKING_WINDOW_DAYS,
-  BookingRequestError,
   HOLD_MINUTES,
   HoldExpiredError,
-  HoldLimitError,
   PARTY_SIZE_MAX,
   PARTY_SIZE_MIN,
-  SlotUnavailableError,
   formatPartySize,
   formatTime,
+  messageForGuest,
   parseIsoDate,
   parseLocationId,
   toIsoDate,
@@ -39,7 +29,7 @@ import { locations } from "@/lib/data/locations";
 import { cn } from "@/lib/utils";
 import type {
   AvailabilityRequest,
-  AvailabilityService,
+  BookingFlowService,
   ConfirmedBooking,
   GuestDetails,
   LocationId,
@@ -49,6 +39,7 @@ import type {
 
 import { actionAvailabilityService } from "./action-service";
 import { BookingConfirmation } from "./booking-confirmation";
+import { DateField } from "./date-field";
 import { GuestDetailsForm } from "./guest-details-form";
 import { GuestStepper } from "./guest-stepper";
 import { useTableHold } from "./use-table-hold";
@@ -64,7 +55,7 @@ type BookingFormProps = {
   /** Called when the guest picks another location. Omit to make it read-only. */
   onLocationChange?: (locationId: LocationId) => void;
   /** Availability source: Server Actions by default; tests inject their own. */
-  service?: AvailabilityService;
+  service?: BookingFlowService;
 };
 
 const labelClass = "text-sm font-semibold text-muted-on-graphite";
@@ -86,7 +77,6 @@ export function BookingForm({
   service = actionAvailabilityService,
 }: BookingFormProps) {
   const [date, setDate] = useState<Date>();
-  const [calendarOpen, setCalendarOpen] = useState(false);
   const [dateMissing, setDateMissing] = useState(false);
   const [partySize, setPartySize] = useState(2);
   const [search, setSearch] = useState<SearchState>({ status: "idle" });
@@ -100,9 +90,6 @@ export function BookingForm({
 
   const ids = {
     location: useId(),
-    dateLabel: useId(),
-    dateValue: useId(),
-    dateError: useId(),
     slots: useId(),
   };
 
@@ -161,7 +148,11 @@ export function BookingForm({
       }
     } catch (error) {
       if (searchId === latestSearchId.current) {
-        setSearch({ status: "error", request, message: messageFor(error) });
+        setSearch({
+          status: "error",
+          request,
+          message: messageForGuest(error),
+        });
       }
     }
   }
@@ -182,20 +173,22 @@ export function BookingForm({
       // Holding released the previous table, so nothing is held now.
       setHeld(null);
       setSelectedTime("");
-      toast.error(messageFor(error));
+      toast.error(messageForGuest(error));
     }
   }
 
   async function confirm(details: GuestDetails) {
     try {
       setBooking(await tableHold.confirm(details));
+      // "Table held for 10 minutes" no longer applies once it's booked.
+      toast.dismiss();
     } catch (error) {
       if (error instanceof HoldExpiredError) {
         tableHold.release();
         setHeld(null);
         setSelectedTime("");
       }
-      toast.error(messageFor(error));
+      toast.error(messageForGuest(error));
     }
   }
 
@@ -244,54 +237,15 @@ export function BookingForm({
             </Select>
           </div>
 
-          <div className="relative flex flex-col gap-2">
-            <span id={ids.dateLabel} className={labelClass}>
-              Date
-            </span>
-            <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
-              <PopoverTrigger asChild>
-                {/* Labelled by both spans so screen readers hear the chosen date, not just "Date". */}
-                <button
-                  ref={dateButtonRef}
-                  type="button"
-                  aria-labelledby={`${ids.dateLabel} ${ids.dateValue}`}
-                  data-invalid={dateMissing || undefined}
-                  aria-describedby={dateMissing ? ids.dateError : undefined}
-                  className="flex h-13 w-full items-center justify-between gap-2 rounded-lg bg-background px-3.5 text-left text-base font-medium text-foreground data-invalid:ring-2 data-invalid:ring-primary"
-                >
-                  <span
-                    id={ids.dateValue}
-                    className={date ? undefined : "text-muted-foreground"}
-                  >
-                    {date ? format(date, "EEE d MMM") : "Choose a date"}
-                  </span>
-                  <CalendarIcon
-                    aria-hidden="true"
-                    className="size-4 text-muted-foreground"
-                  />
-                </button>
-              </PopoverTrigger>
-              <PopoverContent align="start" className="w-auto p-2">
-                <BookingCalendar
-                  selected={date}
-                  onSelect={(day) => {
-                    setDate(day);
-                    setDateMissing(false);
-                    setCalendarOpen(false);
-                  }}
-                />
-              </PopoverContent>
-            </Popover>
-            {dateMissing && (
-              <p
-                id={ids.dateError}
-                // Out of the flow on wide screens, so the bottom-aligned row doesn't jump.
-                className="text-sm font-semibold text-tangerine lg:absolute lg:top-full lg:mt-1.5"
-              >
-                Choose a date first.
-              </p>
-            )}
-          </div>
+          <DateField
+            ref={dateButtonRef}
+            date={date}
+            missing={dateMissing}
+            onChange={(day) => {
+              setDate(day);
+              setDateMissing(false);
+            }}
+          />
 
           <GuestStepper
             value={partySize}
@@ -354,35 +308,6 @@ export function BookingForm({
   );
 }
 
-/**
- * Calendar limited to today through the booking window. It only renders
- * while the popover is open, so reading the clock here never happens during
- * prerendering.
- */
-function BookingCalendar({
-  selected,
-  onSelect,
-}: {
-  selected: Date | undefined;
-  onSelect: (day: Date) => void;
-}) {
-  const today = startOfToday();
-  const lastDay = addDays(today, BOOKING_WINDOW_DAYS);
-
-  return (
-    <Calendar
-      mode="single"
-      selected={selected}
-      onSelect={(day) => day && onSelect(day)}
-      defaultMonth={selected ?? today}
-      startMonth={today}
-      endMonth={lastDay}
-      disabled={[{ before: today }, { after: lastDay }]}
-      autoFocus
-    />
-  );
-}
-
 function locationNameFor(id: LocationId) {
   return locations.find((item) => item.id === id)?.name ?? id;
 }
@@ -393,19 +318,6 @@ function isSameRequest(a: AvailabilityRequest, b: AvailabilityRequest) {
     a.date === b.date &&
     a.partySize === b.partySize
   );
-}
-
-/** What to tell the guest: booking errors explain themselves; anything else is generic. */
-function messageFor(error: unknown) {
-  if (
-    error instanceof BookingRequestError ||
-    error instanceof SlotUnavailableError ||
-    error instanceof HoldLimitError ||
-    error instanceof HoldExpiredError
-  ) {
-    return error.message;
-  }
-  return "Something went wrong. Please try again.";
 }
 
 function describeHold(
