@@ -17,6 +17,9 @@ import postgres from "postgres";
 
 import {
   BookingRequestError,
+  HoldLimitError,
+  MAX_LIVE_HOLDS_PER_CLIENT,
+  TOO_MANY_LIVE_HOLDS_MESSAGE,
   HOLD_MINUTES,
   SAME_DAY_LEAD_MINUTES,
   SlotUnavailableError,
@@ -29,6 +32,7 @@ import {
 import type {
   AvailabilityRequest,
   AvailabilityService,
+  HoldClient,
   HoldRequest,
   TableHold,
   TimeSlot,
@@ -45,6 +49,9 @@ import {
 
 /** Last minute of the day: seatings must end by then (`bookings_time_order`). */
 const LAST_MINUTE = 24 * 60 - 1;
+
+/** A transaction (or savepoint) on {@link Database}. */
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 /** PostgreSQL error code for a broken exclusion constraint. */
 const EXCLUSION_VIOLATION = "23P01";
@@ -75,6 +82,8 @@ type DatabaseAvailabilityOptions = {
  *   large tables for large groups.
  * - Concurrent holds can't double-book: {@link BOOKINGS_NO_OVERLAP} rejects
  *   the loser's insert, which then tries the next free table.
+ * - A hold made for a client records its key, and a client can have at
+ *   most {@link MAX_LIVE_HOLDS_PER_CLIENT} live holds.
  *
  * @param db - Drizzle client: the app's shared one or a test database.
  */
@@ -212,7 +221,10 @@ export function createDatabaseAvailabilityService(
     return rows.map((row) => ({ time: row.startTime.slice(0, 5) }));
   }
 
-  async function holdTable(request: HoldRequest): Promise<TableHold> {
+  async function holdTable(
+    request: HoldRequest,
+    client?: HoldClient,
+  ): Promise<TableHold> {
     const { current, seatingMinutes, earliest, latest } = await prepare(
       request,
       assertValidHoldRequest,
@@ -255,62 +267,100 @@ export function createDatabaseAvailabilityService(
     const endTime = minutesToTime(start + seatingMinutes);
     const expiresAt = new Date(current.getTime() + HOLD_MINUTES * 60_000);
 
-    // The check above can be stale by the time we insert: another guest may
-    // take the same table in between. BOOKINGS_NO_OVERLAP makes the database
-    // the referee, so a lost race fails the insert and we try the next table.
-    for (const table of candidates) {
-      await clearExpiredHolds(
-        table.id,
-        request.date,
-        request.time,
-        endTime,
-        current,
-      );
-      try {
-        const [hold] = await db
-          .insert(bookings)
-          .values({
-            locationId: request.locationId,
-            tableId: table.id,
-            serviceDate: request.date,
-            startTime: request.time,
-            endTime,
-            partySize: request.partySize,
-            status: "held",
-            holdExpiresAt: expiresAt,
-          })
-          .returning({ id: bookings.id });
-        return toTableHold(hold.id, request, expiresAt);
-      } catch (error) {
-        if (!isOverlapConflict(error)) throw error;
+    return db.transaction(async (tx) => {
+      if (client) await assertUnderHoldCap(tx, client, current);
+
+      // The check above can be stale by the time we insert: another guest
+      // may take the same table in between. BOOKINGS_NO_OVERLAP makes the
+      // database the referee, so a lost race fails the insert and we try
+      // the next table.
+      for (const table of candidates) {
+        try {
+          // A savepoint, so losing one table doesn't abort the transaction.
+          const hold = await tx.transaction(async (attempt) => {
+            await clearExpiredHolds(
+              attempt,
+              table.id,
+              request,
+              endTime,
+              current,
+            );
+            const [row] = await attempt
+              .insert(bookings)
+              .values({
+                locationId: request.locationId,
+                tableId: table.id,
+                serviceDate: request.date,
+                startTime: request.time,
+                endTime,
+                partySize: request.partySize,
+                status: "held",
+                holdExpiresAt: expiresAt,
+                holderKey: client?.key ?? null,
+              })
+              .returning({ id: bookings.id });
+            return row;
+          });
+          return toTableHold(hold.id, request, expiresAt);
+        } catch (error) {
+          if (!isOverlapConflict(error)) throw error;
+        }
       }
-    }
-    throw new SlotUnavailableError("That time is no longer available.");
+      throw new SlotUnavailableError("That time is no longer available.");
+    });
   }
 
   /**
-   * Deletes expired holds on a table that overlap `start`–`end`. They no
-   * longer block the table for guests, but {@link BOOKINGS_NO_OVERLAP}
-   * still counts them. Safe to race: deleting twice is harmless, and the
-   * constraint still decides who gets the table.
+   * Rejects a client that already has {@link MAX_LIVE_HOLDS_PER_CLIENT}
+   * live holds. The advisory lock, released when the transaction ends,
+   * makes one client's hold requests take turns, so a burst of them can't
+   * all pass the count before any of them inserts.
+   */
+  async function assertUnderHoldCap(
+    tx: Transaction,
+    client: HoldClient,
+    current: Date,
+  ) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`hold-cap:${client.key}`}, 0))`,
+    );
+    const live = await tx.$count(
+      bookings,
+      and(
+        eq(bookings.holderKey, client.key),
+        eq(bookings.status, "held"),
+        gt(bookings.holdExpiresAt, current),
+      ),
+    );
+    if (live >= MAX_LIVE_HOLDS_PER_CLIENT) {
+      throw new HoldLimitError(TOO_MANY_LIVE_HOLDS_MESSAGE);
+    }
+  }
+
+  /**
+   * Deletes expired holds on a table that overlap the requested seating
+   * (`request.time` to `end`). They no longer block the table for guests,
+   * but {@link BOOKINGS_NO_OVERLAP} still counts them. Safe to race:
+   * deleting twice is harmless, and the constraint still decides who gets
+   * the table.
    */
   async function clearExpiredHolds(
+    tx: Transaction,
     tableId: string,
-    date: string,
-    start: string,
+    request: HoldRequest,
     end: string,
     current: Date,
   ) {
-    await db
+    await tx
       .delete(bookings)
       .where(
         and(
           eq(bookings.tableId, tableId),
-          eq(bookings.serviceDate, date),
+          eq(bookings.serviceDate, request.date),
           eq(bookings.status, "held"),
           lte(bookings.holdExpiresAt, current),
           lt(bookings.startTime, end),
-          gt(bookings.endTime, start),
+          gt(bookings.endTime, request.time),
         ),
       );
   }

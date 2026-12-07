@@ -4,6 +4,11 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "@/components/ui/sonner";
+import {
+  HoldLimitError,
+  TOO_MANY_HOLD_ATTEMPTS_MESSAGE,
+  TOO_MANY_LIVE_HOLDS_MESSAGE,
+} from "@/lib/booking";
 import { createMockAvailabilityService } from "@/lib/mock/availability";
 import type {
   AvailabilityService,
@@ -210,6 +215,21 @@ describe("BookingForm", () => {
       );
       expect(second).toBeChecked();
     });
+
+    it.each([TOO_MANY_LIVE_HOLDS_MESSAGE, TOO_MANY_HOLD_ATTEMPTS_MESSAGE])(
+      "explains a hold limit instead of a generic error: %s",
+      async (message) => {
+        const { service, holdTable } = spiedService();
+        holdTable.mockRejectedValue(new HoldLimitError(message));
+        const { user } = renderForm({ service });
+        const [first] = await showTimes(user);
+
+        await user.click(first);
+
+        expect(await screen.findByText(message)).toBeInTheDocument();
+        expect(first).not.toBeChecked();
+      },
+    );
 
     it("releases the table when the party size changes", async () => {
       const { service, holdTable, releaseHold } = spiedService();

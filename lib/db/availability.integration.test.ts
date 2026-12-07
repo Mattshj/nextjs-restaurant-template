@@ -13,6 +13,8 @@ import {
 
 import {
   BookingRequestError,
+  HoldLimitError,
+  MAX_LIVE_HOLDS_PER_CLIENT,
   SERVICE_TIMES,
   SlotUnavailableError,
 } from "@/lib/booking";
@@ -253,6 +255,80 @@ describe("holdTable", () => {
       .innerJoin(diningTables, eq(bookings.tableId, diningTables.id));
     expect(new Set(rows.map((row) => row.tableId)).size).toBe(3);
     expect(rows.map((row) => row.seats).sort()).toEqual([6, 6, 8]);
+  });
+
+  describe(`per client (at most ${MAX_LIVE_HOLDS_PER_CLIENT} live holds)`, () => {
+    // Downtown has 11 tables for a couple, so tables never run out here.
+    const couple: HoldRequest = {
+      ...largeParty,
+      locationId: "downtown",
+      partySize: 2,
+    };
+    const guest = { key: "guest-key" };
+
+    async function holdUpToCap(at = service) {
+      const holds = [];
+      for (let i = 0; i < MAX_LIVE_HOLDS_PER_CLIENT; i++) {
+        holds.push(await at.holdTable(couple, guest));
+      }
+      return holds;
+    }
+
+    it("records who holds the table", async () => {
+      const mine = await service.holdTable(couple, guest);
+      const anonymous = await service.holdTable(couple);
+
+      const keys = await db
+        .select({ id: bookings.id, holderKey: bookings.holderKey })
+        .from(bookings);
+      expect(keys).toEqual(
+        expect.arrayContaining([
+          { id: mine.id, holderKey: "guest-key" },
+          { id: anonymous.id, holderKey: null },
+        ]),
+      );
+    });
+
+    it("refuses another hold at the cap, but not to other clients", async () => {
+      await holdUpToCap();
+
+      await expect(service.holdTable(couple, guest)).rejects.toThrow(
+        HoldLimitError,
+      );
+      await expect(
+        service.holdTable(couple, { key: "another-guest" }),
+      ).resolves.toBeDefined();
+      await expect(service.holdTable(couple)).resolves.toBeDefined();
+    });
+
+    it("counts only live holds: released and expired ones free a place", async () => {
+      const [first] = await holdUpToCap();
+
+      await service.releaseHold(first.id);
+      await expect(service.holdTable(couple, guest)).resolves.toBeDefined();
+
+      const later = serviceAt(new Date("2026-12-01T17:10:00Z"));
+      await expect(holdUpToCap(later)).resolves.toHaveLength(
+        MAX_LIVE_HOLDS_PER_CLIENT,
+      );
+    });
+
+    it("lets no more than the cap through when one client sends a burst", async () => {
+      const results = await Promise.allSettled(
+        Array.from({ length: 10 }, () => service.holdTable(couple, guest)),
+      );
+
+      const won = results.filter((result) => result.status === "fulfilled");
+      expect(won).toHaveLength(MAX_LIVE_HOLDS_PER_CLIENT);
+      for (const result of results) {
+        if (result.status === "rejected") {
+          expect(result.reason).toBeInstanceOf(HoldLimitError);
+        }
+      }
+      expect(await db.$count(bookings, eq(bookings.holderKey, guest.key))).toBe(
+        MAX_LIVE_HOLDS_PER_CLIENT,
+      );
+    });
   });
 
   it("refuses a time the location doesn't offer that day", async () => {

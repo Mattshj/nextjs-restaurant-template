@@ -1,5 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  MAX_LIVE_HOLDS_PER_CLIENT,
+  TOO_MANY_HOLD_ATTEMPTS_MESSAGE,
+  TOO_MANY_LIVE_HOLDS_MESSAGE,
+} from "@/lib/booking";
+import { clientKeyFor } from "@/lib/client-key";
 import { createMockAvailabilityService } from "@/lib/mock/availability";
 
 import {
@@ -13,9 +19,31 @@ const service = createMockAvailabilityService({
   now: () => new Date(2026, 10, 25, 12, 0),
   delayMs: 0,
 });
+// Lets each test decide whether the client is over the attempt limit.
+const rateLimiter = {
+  consume: vi.fn<(key: string) => Promise<boolean>>(async () => true),
+};
 vi.mock("@/lib/availability", () => ({
   getAvailabilityService: () => service,
+  getHoldRateLimiter: () => rateLimiter,
 }));
+
+// Every test is a different client, so holds from earlier tests (the
+// service is shared) never count towards a later test's limits.
+let clientNumber = 0;
+let requestHeaders = new Headers();
+vi.mock("next/headers", () => ({ headers: async () => requestHeaders }));
+
+const SECRET = "test-secret";
+const clientIp = () => `203.0.113.${clientNumber}`;
+
+beforeEach(() => {
+  vi.stubEnv("CLIENT_KEY_SECRET", SECRET);
+  clientNumber++;
+  requestHeaders = new Headers({ "x-forwarded-for": clientIp() });
+  rateLimiter.consume.mockClear();
+  rateLimiter.consume.mockResolvedValue(true);
+});
 
 const search = { locationId: "downtown", date: "2026-11-27", partySize: 2 };
 
@@ -68,6 +96,67 @@ describe("holdTableAction", () => {
     expect(await holdTableAction({ ...search, time: "9pm" })).toMatchObject({
       ok: false,
       error: "invalid-request",
+    });
+  });
+
+  describe("limits per client", () => {
+    const openTimes = async (date: string) => {
+      const result = await findTablesAction({ ...search, date });
+      return result.ok ? result.value.map((slot) => slot.time) : [];
+    };
+
+    it("holds for the client the request came from, keyed by its address", async () => {
+      const holdTable = vi.spyOn(service, "holdTable");
+
+      await holdTableAction({ ...search, date: "2026-11-29", time: "21:00" });
+
+      const key = clientKeyFor(clientIp(), SECRET);
+      expect(rateLimiter.consume).toHaveBeenCalledWith(key);
+      expect(holdTable).toHaveBeenCalledWith(expect.anything(), { key });
+      holdTable.mockRestore();
+    });
+
+    it("refuses a client over the attempt limit without holding anything", async () => {
+      rateLimiter.consume.mockResolvedValue(false);
+      const holdTable = vi.spyOn(service, "holdTable");
+
+      const result = await holdTableAction({ ...search, time: "21:00" });
+
+      expect(result).toEqual({
+        ok: false,
+        error: "hold-limit",
+        message: TOO_MANY_HOLD_ATTEMPTS_MESSAGE,
+      });
+      expect(holdTable).not.toHaveBeenCalled();
+      holdTable.mockRestore();
+    });
+
+    it("doesn't count input it can't parse as an attempt", async () => {
+      await holdTableAction(undefined);
+      await holdTableAction({ ...search, time: 2100 });
+
+      expect(rateLimiter.consume).not.toHaveBeenCalled();
+    });
+
+    it(`refuses a client that already has ${MAX_LIVE_HOLDS_PER_CLIENT} live holds`, async () => {
+      const date = "2026-12-01";
+      const times = await openTimes(date);
+      for (const time of times.slice(0, MAX_LIVE_HOLDS_PER_CLIENT)) {
+        expect(await holdTableAction({ ...search, date, time })).toMatchObject({
+          ok: true,
+        });
+      }
+
+      const extra = { ...search, date, time: times[MAX_LIVE_HOLDS_PER_CLIENT] };
+      expect(await holdTableAction(extra)).toEqual({
+        ok: false,
+        error: "hold-limit",
+        message: TOO_MANY_LIVE_HOLDS_MESSAGE,
+      });
+
+      clientNumber++;
+      requestHeaders = new Headers({ "x-forwarded-for": clientIp() });
+      expect(await holdTableAction(extra)).toMatchObject({ ok: true });
     });
   });
 });

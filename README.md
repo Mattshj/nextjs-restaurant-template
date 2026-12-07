@@ -42,12 +42,13 @@ Open [http://localhost:3000](http://localhost:3000) to see the site.
 
 Copy `.env.example` to `.env.local` for local overrides. In every deployed environment, set:
 
-| Variable              | Purpose                                                                                                                           |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `SITE_URL`            | Public base URL, used for canonical links, Open Graph URLs, the sitemap and structured data. Defaults to `http://localhost:3000`. |
-| `DATABASE_URL`        | PostgreSQL connection string for the app and the `db:*` scripts.                                                                  |
-| `TEST_DATABASE_URL`   | Separate PostgreSQL database for integration tests. Its name must end in `_test`, because the test setup rebuilds its schema.     |
-| `AVAILABILITY_SOURCE` | `database` (default) or `mock`. `mock` serves availability from memory, for demos without a database; the e2e tests use it.       |
+| Variable              | Purpose                                                                                                                                 |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `SITE_URL`            | Public base URL, used for canonical links, Open Graph URLs, the sitemap and structured data. Defaults to `http://localhost:3000`.       |
+| `DATABASE_URL`        | PostgreSQL connection string for the app and the `db:*` scripts.                                                                        |
+| `TEST_DATABASE_URL`   | Separate PostgreSQL database for integration tests. Its name must end in `_test`, because the test setup rebuilds its schema.           |
+| `AVAILABILITY_SOURCE` | `database` (default) or `mock`. `mock` serves availability from memory, for demos without a database; the e2e tests use it.             |
+| `CLIENT_KEY_SECRET`   | Secret for hashing client IP addresses into the keys used by per-client hold limits. Without it, limits reset when the server restarts. |
 
 ### Database
 

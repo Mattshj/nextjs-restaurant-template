@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { BookingRequestError, SlotUnavailableError } from "@/lib/booking";
+import {
+  BookingRequestError,
+  HoldLimitError,
+  MAX_LIVE_HOLDS_PER_CLIENT,
+  SlotUnavailableError,
+} from "@/lib/booking";
 import type { AvailabilityRequest } from "@/lib/types";
 
 import { createMockAvailabilityService } from "./availability";
@@ -151,6 +156,55 @@ describe("mock availability service", () => {
       const second = await service.holdTable(slot);
 
       expect(second.id).not.toBe(first.id);
+    });
+
+    describe(`per client (at most ${MAX_LIVE_HOLDS_PER_CLIENT} live holds)`, () => {
+      const guest = { key: "guest" };
+
+      async function openSlots(service: ReturnType<typeof serviceAt>) {
+        const slots = await service.getAvailability(tomorrowForTwo);
+        return slots.map((slot) => ({ ...tomorrowForTwo, time: slot.time }));
+      }
+
+      async function holdUpToCap(service: ReturnType<typeof serviceAt>) {
+        const slots = await openSlots(service);
+        const holds = [];
+        for (const slot of slots.slice(0, MAX_LIVE_HOLDS_PER_CLIENT)) {
+          holds.push(await service.holdTable(slot, guest));
+        }
+        return { holds, nextSlot: slots[MAX_LIVE_HOLDS_PER_CLIENT] };
+      }
+
+      it("refuses another hold once the client is at the cap", async () => {
+        const service = serviceAt(noon);
+        const { nextSlot } = await holdUpToCap(service);
+
+        await expect(service.holdTable(nextSlot, guest)).rejects.toThrow(
+          HoldLimitError,
+        );
+        await expect(
+          service.holdTable(nextSlot, { key: "another guest" }),
+        ).resolves.toBeDefined();
+        await expect(service.holdTable(nextSlot)).rejects.toThrow(
+          SlotUnavailableError,
+        );
+      });
+
+      it("counts only live holds: released and expired ones free a place", async () => {
+        let clock = noon;
+        const service = createMockAvailabilityService({
+          now: () => clock,
+          delayMs: 0,
+        });
+        const { holds, nextSlot } = await holdUpToCap(service);
+
+        await service.releaseHold(holds[0].id);
+        await expect(service.holdTable(nextSlot, guest)).resolves.toBeDefined();
+
+        clock = new Date(2026, 10, 25, 12, 10);
+        const [slot] = await openSlots(service);
+        await expect(service.holdTable(slot, guest)).resolves.toBeDefined();
+      });
     });
 
     it("treats releasing an unknown hold as a no-op", async () => {

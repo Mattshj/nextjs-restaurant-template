@@ -2,9 +2,12 @@ import { getDay } from "date-fns";
 
 import {
   HOLD_MINUTES,
+  HoldLimitError,
+  MAX_LIVE_HOLDS_PER_CLIENT,
   SAME_DAY_LEAD_MINUTES,
   SERVICE_TIMES,
   SlotUnavailableError,
+  TOO_MANY_LIVE_HOLDS_MESSAGE,
   assertValidHoldRequest,
   assertValidRequest,
   minutesOfDay,
@@ -14,6 +17,7 @@ import {
 import type {
   AvailabilityRequest,
   AvailabilityService,
+  HoldClient,
   HoldRequest,
   TableHold,
   TimeSlot,
@@ -40,6 +44,8 @@ type MockAvailabilityOptions = {
  *   not expired), holding the same slot again fails, as it would for a
  *   second guest. Availability doesn't hide held slots; the clash is
  *   reported when holding, like a real race between two guests.
+ * - A client can have at most {@link MAX_LIVE_HOLDS_PER_CLIENT} live
+ *   holds, as with the database service.
  *
  * Dates and times use the machine's own timezone; the database service
  * uses each location's.
@@ -49,6 +55,8 @@ export function createMockAvailabilityService({
   delayMs = 300,
 }: MockAvailabilityOptions = {}): AvailabilityService {
   const activeHolds = new Map<string, TableHold>();
+  /** Client key of each active hold made for a client, by hold id. */
+  const holders = new Map<string, string>();
   let holdCount = 0;
 
   async function getAvailability(
@@ -60,13 +68,20 @@ export function createMockAvailabilityService({
     return openTimes(request, current).map((time) => ({ time }));
   }
 
-  async function holdTable(request: HoldRequest): Promise<TableHold> {
+  async function holdTable(
+    request: HoldRequest,
+    client?: HoldClient,
+  ): Promise<TableHold> {
     await wait(delayMs);
     const current = now();
     assertValidHoldRequest(request, toIsoDate(current));
+    dropExpiredHolds(current);
+    if (client && liveHoldsOf(client) >= MAX_LIVE_HOLDS_PER_CLIENT) {
+      throw new HoldLimitError(TOO_MANY_LIVE_HOLDS_MESSAGE);
+    }
     if (
       !openTimes(request, current).includes(request.time) ||
-      isHeld(request, current)
+      isHeld(request)
     ) {
       throw new SlotUnavailableError("That time is no longer available.");
     }
@@ -77,23 +92,33 @@ export function createMockAvailabilityService({
       expiresAt: new Date(current.getTime() + HOLD_MINUTES * 60_000),
     };
     activeHolds.set(hold.id, hold);
+    if (client) holders.set(hold.id, client.key);
     return hold;
   }
 
   async function releaseHold(holdId: string): Promise<void> {
     await wait(delayMs);
     activeHolds.delete(holdId);
+    holders.delete(holdId);
   }
 
-  function isHeld(request: HoldRequest, current: Date) {
+  function dropExpiredHolds(current: Date) {
     for (const [id, hold] of activeHolds) {
       if (hold.expiresAt <= current) {
         activeHolds.delete(id);
-      } else if (isSameSlot(hold.request, request)) {
-        return true;
+        holders.delete(id);
       }
     }
-    return false;
+  }
+
+  function isHeld(request: HoldRequest) {
+    return [...activeHolds.values()].some((hold) =>
+      isSameSlot(hold.request, request),
+    );
+  }
+
+  function liveHoldsOf(client: HoldClient) {
+    return [...holders.values()].filter((key) => key === client.key).length;
   }
 
   return { getAvailability, holdTable, releaseHold };

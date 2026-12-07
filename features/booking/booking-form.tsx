@@ -24,6 +24,7 @@ import {
   BOOKING_WINDOW_DAYS,
   BookingRequestError,
   HOLD_MINUTES,
+  HoldLimitError,
   PARTY_SIZE_MAX,
   PARTY_SIZE_MIN,
   SlotUnavailableError,
@@ -335,10 +336,12 @@ function isSameRequest(a: AvailabilityRequest, b: AvailabilityRequest) {
   );
 }
 
+/** What to tell the guest: booking errors explain themselves; anything else is generic. */
 function messageFor(error: unknown) {
   if (
     error instanceof BookingRequestError ||
-    error instanceof SlotUnavailableError
+    error instanceof SlotUnavailableError ||
+    error instanceof HoldLimitError
   ) {
     return error.message;
   }

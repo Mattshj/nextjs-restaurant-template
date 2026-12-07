@@ -1,7 +1,13 @@
 "use server";
 
-import { getAvailabilityService } from "@/lib/availability";
-import { parseAvailabilityRequest, parseHoldRequest } from "@/lib/booking";
+import { getAvailabilityService, getHoldRateLimiter } from "@/lib/availability";
+import {
+  HoldLimitError,
+  TOO_MANY_HOLD_ATTEMPTS_MESSAGE,
+  parseAvailabilityRequest,
+  parseHoldRequest,
+} from "@/lib/booking";
+import { getClientKey } from "@/lib/client-key";
 import type { TableHold, TimeSlot } from "@/lib/types";
 
 import { toActionResult, type ActionResult } from "./action-result";
@@ -26,17 +32,26 @@ export async function findTablesAction(
 }
 
 /**
- * Holds a table for the chosen time.
+ * Holds a table for the chosen time. Guests don't sign in, so limits apply
+ * per client (see lib/client-key.ts): a cap on attempts per window here,
+ * and a cap on live holds in the service.
  *
  * @param input - untrusted; should be a `HoldRequest`.
- * @returns the hold, or `slot-unavailable` if the time was taken meanwhile.
+ * @returns the hold; `slot-unavailable` if the time was taken meanwhile;
+ *   or `hold-limit` if this client is over either limit.
  */
 export async function holdTableAction(
   input: unknown,
 ): Promise<ActionResult<TableHold>> {
-  return toActionResult(() =>
-    getAvailabilityService().holdTable(parseHoldRequest(input)),
-  );
+  return toActionResult(async () => {
+    // Parse first: malformed input is rejected without touching the database.
+    const request = parseHoldRequest(input);
+    const client = { key: await getClientKey() };
+    if (!(await getHoldRateLimiter().consume(client.key))) {
+      throw new HoldLimitError(TOO_MANY_HOLD_ATTEMPTS_MESSAGE);
+    }
+    return getAvailabilityService().holdTable(request, client);
+  });
 }
 
 /**

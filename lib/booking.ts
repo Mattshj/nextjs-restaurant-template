@@ -10,6 +10,21 @@ export const PARTY_SIZE_MAX = 12;
 /** How long a chosen table is held while the guest completes the booking. */
 export const HOLD_MINUTES = 10;
 
+/**
+ * Most live holds one client may have at once. Above 1 because the form
+ * releases the previous hold without waiting, so quick clicks between times
+ * briefly overlap. A client is an IP address, which a household, office or
+ * mobile carrier may share, so this stays small but not 1.
+ */
+export const MAX_LIVE_HOLDS_PER_CLIENT = 3;
+
+/**
+ * Hold requests one client may make per window, held or not. Generous for
+ * a guest comparing times; stops a script cycling hold and release.
+ */
+export const HOLD_ATTEMPTS_PER_WINDOW = 30;
+export const HOLD_ATTEMPT_WINDOW_MINUTES = 10;
+
 /** Start times offered each evening, matching the design reference. */
 export const SERVICE_TIMES = [
   "17:30",
@@ -39,6 +54,20 @@ export class BookingRequestError extends Error {
 export class SlotUnavailableError extends Error {
   override name = "SlotUnavailableError";
 }
+
+/**
+ * Thrown when a client hits a hold limit: too many live holds
+ * ({@link MAX_LIVE_HOLDS_PER_CLIENT}) or too many attempts
+ * ({@link HOLD_ATTEMPTS_PER_WINDOW}).
+ */
+export class HoldLimitError extends Error {
+  override name = "HoldLimitError";
+}
+
+export const TOO_MANY_LIVE_HOLDS_MESSAGE = `You already have ${MAX_LIVE_HOLDS_PER_CLIENT} tables on hold. Finish one of those bookings, or wait a few minutes for the holds to expire.`;
+
+export const TOO_MANY_HOLD_ATTEMPTS_MESSAGE =
+  "Too many attempts to hold a table. Please wait a few minutes and try again.";
 
 /**
  * Narrows untrusted input (e.g. the `?location=` URL parameter) to a known
