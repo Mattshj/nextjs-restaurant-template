@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { BookingRequestError, SlotUnavailableError } from "@/lib/booking";
+import {
+  BookingRequestError,
+  HoldLimitError,
+  SlotUnavailableError,
+} from "@/lib/booking";
 
 import { toActionResult, unwrapActionResult } from "./action-result";
 
@@ -31,6 +35,15 @@ describe("toActionResult", () => {
       error: "slot-unavailable",
       message: "That time is no longer available.",
     });
+    expect(
+      await toActionResult(async () => {
+        throw new HoldLimitError("Too many attempts.");
+      }),
+    ).toEqual({
+      ok: false,
+      error: "hold-limit",
+      message: "Too many attempts.",
+    });
   });
 
   it("rethrows anything else, so its details stay on the server", async () => {
@@ -50,6 +63,7 @@ describe("unwrapActionResult", () => {
   it.each([
     ["invalid-request", BookingRequestError],
     ["slot-unavailable", SlotUnavailableError],
+    ["hold-limit", HoldLimitError],
   ] as const)("rethrows %s as its original error", (error, ErrorClass) => {
     const unwrap = () =>
       unwrapActionResult({ ok: false, error, message: "Try again." });

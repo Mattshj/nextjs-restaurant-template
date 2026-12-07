@@ -4,6 +4,7 @@ import {
   date,
   foreignKey,
   index,
+  integer,
   pgEnum,
   pgTable,
   smallint,
@@ -129,6 +130,12 @@ export const bookings = pgTable(
     partySize: smallint("party_size").notNull(),
     status: bookingStatus("status").notNull(),
     holdExpiresAt: timestamp("hold_expires_at", { withTimezone: true }),
+    /**
+     * Pseudonymous key of the client that placed a hold (lib/client-key.ts),
+     * used to cap live holds per client. Null for bookings made without one,
+     * e.g. by staff or scripts.
+     */
+    holderKey: text("holder_key"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -142,6 +149,10 @@ export const bookings = pgTable(
       foreignColumns: [diningTables.id, diningTables.locationId],
     }),
     index("bookings_location_date_idx").on(table.locationId, table.serviceDate),
+    // Counting a client's live holds only ever looks at held rows.
+    index("bookings_holder_holds_idx")
+      .on(table.holderKey)
+      .where(sql`${table.status} = 'held'`),
     check(
       "bookings_party_size_range",
       sql`${table.partySize} between 1 and 12`,
@@ -154,6 +165,25 @@ export const bookings = pgTable(
       "bookings_hold_expiry",
       sql`(${table.status} = 'held') = (${table.holdExpiresAt} is not null)`,
     ),
+  ],
+);
+
+/**
+ * Fixed-window counters for rate limits (lib/db/rate-limit.ts), shared by
+ * every server instance. One row per limited key, e.g. `hold:<client key>`;
+ * a stale window restarts on the next attempt, so old rows are harmless.
+ */
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text("key").primaryKey(),
+    windowStartedAt: timestamp("window_started_at", {
+      withTimezone: true,
+    }).notNull(),
+    attempts: integer("attempts").notNull(),
+  },
+  (table) => [
+    check("rate_limits_attempts_positive", sql`${table.attempts} >= 1`),
   ],
 );
 

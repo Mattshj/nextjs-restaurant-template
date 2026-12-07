@@ -57,6 +57,15 @@ export type TableHold = {
 };
 
 /**
+ * Who is asking for a hold. Set on the server only (from the request, never
+ * from guest input), so per-client limits apply.
+ */
+export type HoldClient = {
+  /** Pseudonymous, stable key for the client; see lib/client-key.ts. */
+  key: string;
+};
+
+/**
  * Source of table availability. The booking UI depends only on this type,
  * so the PostgreSQL service, the in-memory mock and the Server Action
  * adapter the browser uses are interchangeable.
@@ -64,11 +73,30 @@ export type TableHold = {
 export type AvailabilityService = {
   /** Open start times for the request, earliest first. Empty when fully booked. */
   getAvailability(request: AvailabilityRequest): Promise<TimeSlot[]>;
-  /** Holds a table for `HOLD_MINUTES` (lib/booking.ts); rejects if the slot is gone. */
-  holdTable(request: HoldRequest): Promise<TableHold>;
+  /**
+   * Holds a table for `HOLD_MINUTES` (lib/booking.ts); rejects if the slot
+   * is gone. With a `client`, also rejects with `HoldLimitError` when that
+   * client already has `MAX_LIVE_HOLDS_PER_CLIENT` live holds. The browser
+   * adapter leaves `client` out: the Server Action adds it.
+   */
+  holdTable(request: HoldRequest, client?: HoldClient): Promise<TableHold>;
   /**
    * Gives a held table back before its hold expires, e.g. when the guest
    * picks another time. Releasing an unknown or expired hold is a no-op.
    */
   releaseHold(holdId: string): Promise<void>;
+};
+
+/**
+ * Counts attempts per key in a fixed time window, e.g. hold requests per
+ * client. Implementations: PostgreSQL (lib/db/rate-limit.ts), shared by
+ * every server instance, and in memory (lib/mock/rate-limit.ts).
+ */
+export type RateLimiter = {
+  /**
+   * Records one attempt for `key`.
+   *
+   * @returns `true` while the key is within its limit, `false` once over it.
+   */
+  consume(key: string): Promise<boolean>;
 };

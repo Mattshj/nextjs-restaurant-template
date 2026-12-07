@@ -1,4 +1,17 @@
-import { BookingRequestError, SlotUnavailableError } from "@/lib/booking";
+import {
+  BookingRequestError,
+  HoldLimitError,
+  SlotUnavailableError,
+} from "@/lib/booking";
+
+/** Error codes a failed booking action can return, one per error class. */
+const errorClasses = {
+  "invalid-request": BookingRequestError,
+  "slot-unavailable": SlotUnavailableError,
+  "hold-limit": HoldLimitError,
+} as const;
+
+type ActionError = keyof typeof errorClasses;
 
 /**
  * What a booking Server Action returns. Expected failures travel as values
@@ -9,7 +22,7 @@ export type ActionResult<T> =
   | { ok: true; value: T }
   | {
       ok: false;
-      error: "invalid-request" | "slot-unavailable";
+      error: ActionError;
       message: string;
     };
 
@@ -26,11 +39,14 @@ export async function toActionResult<T>(
   try {
     return { ok: true, value: await run() };
   } catch (error) {
-    if (error instanceof BookingRequestError) {
-      return { ok: false, error: "invalid-request", message: error.message };
-    }
-    if (error instanceof SlotUnavailableError) {
-      return { ok: false, error: "slot-unavailable", message: error.message };
+    for (const [code, ErrorClass] of Object.entries(errorClasses)) {
+      if (error instanceof ErrorClass) {
+        return {
+          ok: false,
+          error: code as ActionError,
+          message: error.message,
+        };
+      }
     }
     throw error;
   }
@@ -40,11 +56,10 @@ export async function toActionResult<T>(
  * The browser-side inverse of {@link toActionResult}: returns the value, or
  * rethrows the original error class so callers handle it as before.
  *
- * @throws {BookingRequestError | SlotUnavailableError} for a failed result.
+ * @throws {BookingRequestError | SlotUnavailableError | HoldLimitError}
+ *   for a failed result.
  */
 export function unwrapActionResult<T>(result: ActionResult<T>): T {
   if (result.ok) return result.value;
-  throw result.error === "slot-unavailable"
-    ? new SlotUnavailableError(result.message)
-    : new BookingRequestError(result.message);
+  throw new errorClasses[result.error](result.message);
 }
