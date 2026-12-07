@@ -13,6 +13,7 @@ import {
 
 import {
   BookingRequestError,
+  HoldExpiredError,
   HoldLimitError,
   MAX_LIVE_HOLDS_PER_CLIENT,
   SERVICE_TIMES,
@@ -71,6 +72,9 @@ async function bookTable(
     endTime: "21:00",
     partySize: seats,
     status,
+    guestName: "Test Guest",
+    reference: randomUUID().slice(0, 6),
+    confirmedAt: NOON,
   });
 }
 
@@ -378,5 +382,106 @@ describe("releaseHold", () => {
     await service.releaseHold(booking.id);
 
     expect(await db.$count(bookings)).toBe(1);
+  });
+});
+
+describe("confirmBooking", () => {
+  const guest = {
+    name: "Alex Doe",
+    email: "alex@example.com",
+    phone: "416 555 0199",
+    notes: "",
+  };
+
+  it("turns a live hold into a confirmed booking with the guest's details", async () => {
+    const hold = await service.holdTable(largeParty, { key: "guest-key" });
+
+    const booking = await service.confirmBooking(hold.id, {
+      ...guest,
+      notes: "A birthday",
+    });
+
+    expect(booking).toEqual({
+      id: hold.id,
+      reference: expect.stringMatching(/^[2-9A-HJ-NP-Z]{6}$/),
+      request: largeParty,
+      guestName: "Alex Doe",
+    });
+    const [row] = await db
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, hold.id));
+    expect(row).toMatchObject({
+      status: "confirmed",
+      reference: booking.reference,
+      guestName: "Alex Doe",
+      guestEmail: "alex@example.com",
+      guestPhone: "416 555 0199",
+      notes: "A birthday",
+      confirmedAt: NOON,
+      holdExpiresAt: null,
+      // The client key only served the hold limits.
+      holderKey: null,
+    });
+  });
+
+  it("keeps the table taken after the hold would have expired", async () => {
+    const hold = await service.holdTable(largeParty);
+    await service.confirmBooking(hold.id, guest);
+
+    const later = serviceAt(new Date("2026-12-01T17:30:00Z"));
+
+    expect(await times("old-town", 10, FRIDAY, later)).toEqual(["21:00"]);
+    await expect(later.holdTable(largeParty)).rejects.toThrow(
+      SlotUnavailableError,
+    );
+  });
+
+  it("refuses a hold that expired, was released or was already confirmed", async () => {
+    const expired = await service.holdTable(largeParty);
+    const later = serviceAt(new Date("2026-12-01T17:10:00Z"));
+    await expect(later.confirmBooking(expired.id, guest)).rejects.toThrow(
+      HoldExpiredError,
+    );
+
+    const released = await later.holdTable(largeParty);
+    await later.releaseHold(released.id);
+    await expect(later.confirmBooking(released.id, guest)).rejects.toThrow(
+      HoldExpiredError,
+    );
+
+    const confirmed = await later.holdTable(largeParty);
+    await later.confirmBooking(confirmed.id, guest);
+    await expect(later.confirmBooking(confirmed.id, guest)).rejects.toThrow(
+      HoldExpiredError,
+    );
+  });
+
+  it("refuses unknown and malformed ids", async () => {
+    for (const id of [randomUUID(), "hold-1"]) {
+      await expect(service.confirmBooking(id, guest)).rejects.toThrow(
+        HoldExpiredError,
+      );
+    }
+  });
+
+  it("confirms a hold only once when the guest double-submits", async () => {
+    const hold = await service.holdTable(largeParty);
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 5 }, () => service.confirmBooking(hold.id, guest)),
+    );
+
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(await db.$count(bookings, eq(bookings.status, "confirmed"))).toBe(1);
+  });
+
+  it("can't be undone by releasing the old hold id", async () => {
+    const hold = await service.holdTable(largeParty);
+    await service.confirmBooking(hold.id, guest);
+
+    await service.releaseHold(hold.id);
+
+    expect(await db.$count(bookings, eq(bookings.status, "confirmed"))).toBe(1);
   });
 });

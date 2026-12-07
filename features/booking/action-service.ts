@@ -2,6 +2,7 @@ import type { AvailabilityService } from "@/lib/types";
 
 import { unwrapActionResult } from "./action-result";
 import {
+  confirmBookingAction,
   findTablesAction,
   holdTableAction,
   releaseHoldAction,
@@ -10,8 +11,8 @@ import {
 /**
  * The booking form's availability service in the browser. Each call is a
  * Server Action round trip to whichever service `lib/availability.ts` picks.
- * Failed results are rethrown as `BookingRequestError` or
- * `SlotUnavailableError`, so the form handles them exactly as before.
+ * Failed results are rethrown as their original error classes (see
+ * `unwrapActionResult`), so the form handles them as if the service ran here.
  */
 export const actionAvailabilityService: AvailabilityService = {
   async getAvailability(request) {
@@ -22,5 +23,8 @@ export const actionAvailabilityService: AvailabilityService = {
   },
   releaseHold(holdId) {
     return releaseHoldAction(holdId);
+  },
+  async confirmBooking(holdId, details) {
+    return unwrapActionResult(await confirmBookingAction(holdId, details));
   },
 };

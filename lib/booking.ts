@@ -1,7 +1,13 @@
 import { addDays, format, isValid, parse } from "date-fns";
 
 import { locations } from "@/lib/data/locations";
-import type { AvailabilityRequest, HoldRequest, LocationId } from "@/lib/types";
+import type {
+  AvailabilityRequest,
+  GuestDetails,
+  GuestDetailsErrors,
+  HoldRequest,
+  LocationId,
+} from "@/lib/types";
 
 /** Smallest and largest party the online booking accepts; larger groups use private dining. */
 export const PARTY_SIZE_MIN = 1;
@@ -252,4 +258,133 @@ function toRecord(input: unknown): Map<string, unknown> {
     throw new BookingRequestError("Invalid booking request.");
   }
   return new Map(Object.entries(input));
+}
+
+/** Thrown when confirming a hold that has expired, been released or never existed. */
+export class HoldExpiredError extends Error {
+  override name = "HoldExpiredError";
+}
+
+export const HOLD_EXPIRED_MESSAGE =
+  "Your hold on this table has run out. Please choose a time again.";
+
+/** Longest values accepted for each guest detail. */
+export const GUEST_NAME_MAX = 100;
+export const GUEST_EMAIL_MAX = 254;
+export const GUEST_NOTES_MAX = 500;
+
+/**
+ * Validates guest details, in the form and again on the server.
+ *
+ * - Name: required, up to {@link GUEST_NAME_MAX} characters.
+ * - Email: required, one `@` and a dot in the domain; nothing stricter,
+ *   since only sending a message proves an address works.
+ * - Phone: required, 7–15 digits (the international maximum), written with
+ *   spaces, dashes, dots, brackets or a leading `+`.
+ * - Special requests: optional, up to {@link GUEST_NOTES_MAX} characters.
+ *
+ * @returns the details with surrounding whitespace trimmed, and a message
+ *   for each invalid field (empty when all are valid).
+ */
+export function validateGuestDetails(input: GuestDetails): {
+  details: GuestDetails;
+  errors: GuestDetailsErrors;
+} {
+  const details: GuestDetails = {
+    name: input.name.trim(),
+    email: input.email.trim(),
+    phone: input.phone.trim(),
+    notes: input.notes.trim(),
+  };
+  const errors: GuestDetailsErrors = {};
+
+  if (!details.name) {
+    errors.name = "Enter your name.";
+  } else if (details.name.length > GUEST_NAME_MAX) {
+    errors.name = `Use ${GUEST_NAME_MAX} characters or fewer.`;
+  }
+
+  if (!details.email) {
+    errors.email = "Enter your email address.";
+  } else if (
+    details.email.length > GUEST_EMAIL_MAX ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(details.email)
+  ) {
+    errors.email = "Enter an email address like name@example.com.";
+  }
+
+  const digits = details.phone.replace(/\D/g, "").length;
+  if (!details.phone) {
+    errors.phone = "Enter a phone number, in case we need to reach you.";
+  } else if (
+    !/^\+?[\d\s().-]+$/.test(details.phone) ||
+    digits < 7 ||
+    digits > 15
+  ) {
+    errors.phone = "Enter a phone number with 7 to 15 digits.";
+  }
+
+  if (details.notes.length > GUEST_NOTES_MAX) {
+    errors.notes = `Keep special requests to ${GUEST_NOTES_MAX} characters.`;
+  }
+
+  return { details, errors };
+}
+
+/**
+ * Turns untrusted input (e.g. a Server Action argument) into valid guest
+ * details. A missing `notes` field counts as none.
+ *
+ * @throws {BookingRequestError} if a field is missing, has the wrong type
+ *   or breaks a rule in {@link validateGuestDetails}.
+ */
+export function parseGuestDetails(input: unknown): GuestDetails {
+  const fields = toRecord(input);
+  const [name, email, phone, notes = ""] = [
+    "name",
+    "email",
+    "phone",
+    "notes",
+  ].map((key) => fields.get(key));
+  if (
+    typeof name !== "string" ||
+    typeof email !== "string" ||
+    typeof phone !== "string" ||
+    typeof notes !== "string"
+  ) {
+    throw new BookingRequestError("Invalid guest details.");
+  }
+
+  const { details, errors } = validateGuestDetails({
+    name,
+    email,
+    phone,
+    notes,
+  });
+  const firstError = Object.values(errors)[0];
+  if (firstError) throw new BookingRequestError(firstError);
+  return details;
+}
+
+/** Characters used in booking references: no 0/O or 1/I, which are easy to confuse. */
+const REFERENCE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+export const REFERENCE_LENGTH = 6;
+
+/**
+ * A random booking reference such as `"7K3Q9P"`, short enough to read out
+ * on the phone. 32 characters (a power of two, so every byte maps evenly)
+ * over 6 places gives about a billion references; the database rejects a
+ * repeat and the caller draws again.
+ */
+export function generateReference(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(REFERENCE_LENGTH));
+  return Array.from(
+    bytes,
+    (byte) => REFERENCE_ALPHABET[byte % REFERENCE_ALPHABET.length],
+  ).join("");
+}
+
+/** A reference as guests see it, e.g. `"7K3Q9P"` → `"HW-7K3Q9P"`. */
+export function formatReference(reference: string): string {
+  return `HW-${reference}`;
 }

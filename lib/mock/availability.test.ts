@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   BookingRequestError,
+  HoldExpiredError,
   HoldLimitError,
   MAX_LIVE_HOLDS_PER_CLIENT,
   SlotUnavailableError,
@@ -204,6 +205,72 @@ describe("mock availability service", () => {
         clock = new Date(2026, 10, 25, 12, 10);
         const [slot] = await openSlots(service);
         await expect(service.holdTable(slot, guest)).resolves.toBeDefined();
+      });
+    });
+
+    describe("confirmBooking", () => {
+      const guest = {
+        name: "Alex Doe",
+        email: "alex@example.com",
+        phone: "416 555 0199",
+        notes: "",
+      };
+
+      it("turns a live hold into a booking with a reference", async () => {
+        const service = serviceAt(noon);
+        const slot = await firstOpenSlot(service);
+        const hold = await service.holdTable(slot);
+
+        const booking = await service.confirmBooking(hold.id, guest);
+
+        expect(booking).toEqual({
+          id: hold.id,
+          reference: expect.stringMatching(/^[2-9A-HJ-NP-Z]{6}$/),
+          request: slot,
+          guestName: "Alex Doe",
+        });
+      });
+
+      it("keeps the slot taken, even if the old hold id is released", async () => {
+        const service = serviceAt(noon);
+        const slot = await firstOpenSlot(service);
+        const hold = await service.holdTable(slot);
+        await service.confirmBooking(hold.id, guest);
+
+        await service.releaseHold(hold.id);
+
+        await expect(service.holdTable(slot)).rejects.toThrow(
+          SlotUnavailableError,
+        );
+      });
+
+      it("refuses an unknown, released, expired or already confirmed hold", async () => {
+        let clock = noon;
+        const service = createMockAvailabilityService({
+          now: () => clock,
+          delayMs: 0,
+        });
+        // The mock has one table per time, so each hold takes its own time.
+        const [first, second, third] = (
+          await service.getAvailability(tomorrowForTwo)
+        ).map((slot) => ({ ...tomorrowForTwo, time: slot.time }));
+        const confirmed = await service.holdTable(first);
+        await service.confirmBooking(confirmed.id, guest);
+        const released = await service.holdTable(second);
+        await service.releaseHold(released.id);
+        const expiring = await service.holdTable(third);
+        clock = new Date(2026, 10, 25, 12, 10);
+
+        for (const id of [
+          "hold-missing",
+          released.id,
+          expiring.id,
+          confirmed.id,
+        ]) {
+          await expect(service.confirmBooking(id, guest)).rejects.toThrow(
+            HoldExpiredError,
+          );
+        }
       });
     });
 

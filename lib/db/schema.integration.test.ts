@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { locations as siteLocations } from "@/lib/data/locations";
 import { connectTestDb, truncateAll } from "@/tests/integration/db";
 
-import { isOverlapConflict } from "./availability";
+import { isOverlapConflict, isReferenceTaken } from "./availability";
 import {
   BOOKINGS_NO_OVERLAP,
   bookings,
@@ -38,6 +38,12 @@ async function tableAt(locationId: string) {
   return table;
 }
 
+let references = 0;
+
+/**
+ * A booking on `table`, with the details a confirmed booking needs (and a
+ * fresh reference each time, since references are unique).
+ */
 function bookingFor(table: { id: string; locationId: string }) {
   return {
     locationId: table.locationId,
@@ -46,6 +52,9 @@ function bookingFor(table: { id: string; locationId: string }) {
     startTime: "19:00",
     endTime: "21:00",
     partySize: 2,
+    guestName: "Test Guest",
+    reference: `REF${++references}`,
+    confirmedAt: new Date("2026-12-01T17:00:00Z"),
   };
 }
 
@@ -186,6 +195,7 @@ describe("schema constraints", () => {
       const table = await tableAt("downtown");
       const hold = {
         ...bookingFor(table),
+        reference: null, // holds get a reference only when confirmed
         status: "held" as const,
         holdExpiresAt: new Date("2020-01-01T00:00:00Z"),
       };
@@ -226,6 +236,55 @@ describe("schema constraints", () => {
       ]);
 
       expect(await db.$count(bookings)).toBe(2);
+    });
+  });
+
+  describe("confirmed bookings", () => {
+    it("must say who they're for, how to quote them and when they were confirmed", async () => {
+      const table = await tableAt("downtown");
+
+      for (const missing of ["guestName", "reference", "confirmedAt"]) {
+        await expect(
+          db.insert(bookings).values({
+            ...bookingFor(table),
+            [missing]: null,
+            status: "confirmed",
+          }),
+        ).rejects.toThrow();
+      }
+    });
+
+    it("never share a reference", async () => {
+      const [first, second] = await db
+        .select()
+        .from(diningTables)
+        .where(eq(diningTables.locationId, "downtown"))
+        .limit(2);
+      await db.insert(bookings).values({
+        ...bookingFor(first),
+        reference: "7K3Q9P",
+        status: "confirmed",
+      });
+
+      await expect(
+        db.insert(bookings).values({
+          ...bookingFor(second),
+          reference: "7K3Q9P",
+          status: "confirmed",
+        }),
+      ).rejects.toSatisfy(isReferenceTaken);
+    });
+
+    it("keep special requests to 500 characters", async () => {
+      const table = await tableAt("downtown");
+
+      await expect(
+        db.insert(bookings).values({
+          ...bookingFor(table),
+          notes: "x".repeat(501),
+          status: "confirmed",
+        }),
+      ).rejects.toThrow();
     });
   });
 

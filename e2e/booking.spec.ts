@@ -57,11 +57,45 @@ test.describe("booking a table", () => {
 
     await expect(slot).toBeChecked();
     await expect(page.getByText("Table held for 10 minutes")).toBeVisible();
+    // Exact, because the details form repeats this line in a sentence.
     await expect(
       page.getByText(
         `Downtown · ${format(day, "EEE d MMM")} · ${label} · 3 guests`,
+        { exact: true },
       ),
     ).toBeVisible();
+  });
+
+  test("a guest completes a booking and gets a reference", async ({ page }) => {
+    // Riverside, so this never takes a Downtown slot another test uses.
+    await page.goto("/?location=riverside#book");
+    const panel = page.locator("#book");
+    const day = bookingDay(0);
+
+    await chooseDate(page, day);
+    await panel.getByRole("button", { name: "Find a table" }).click();
+    const slot = panel.getByRole("radio").first();
+    const label = await slot.innerText();
+    await slot.click();
+
+    const details = panel.getByRole("form", { name: "Your details" });
+    await details.getByLabel("Name").fill("Alex Doe");
+    await details.getByLabel("Email").fill("alex@example.com");
+    await details.getByLabel("Phone").fill("416 555 0199");
+    await details
+      .getByLabel("Special requests (optional)")
+      .fill("A high chair");
+    await details.getByRole("button", { name: "Confirm booking" }).click();
+
+    const heading = panel.getByRole("heading", {
+      name: "You’re booked, Alex Doe",
+    });
+    await expect(heading).toBeFocused();
+    await expect(panel.getByText(/^HW-[2-9A-HJ-NP-Z]{6}$/)).toBeVisible();
+    await expect(
+      panel.getByText(format(day, "EEEE d MMMM yyyy")),
+    ).toBeVisible();
+    await expect(panel.getByText(label, { exact: true })).toBeVisible();
   });
 
   test("a location's Book link preselects it", async ({ page }) => {

@@ -4,7 +4,7 @@
 
 Website and booking platform for **Hearthwick**, a fictional multi-location restaurant group: a concept project by MapleCatch Solutions. It is a portfolio piece, so code quality, tests and git history are part of the deliverable.
 
-The long-term goal is real engineering depth: a booking engine that handles many concurrent users, a host dashboard, CRM and analytics. See [docs/architecture/c4.md](docs/architecture/c4.md) for the target architecture. Today the project has the foundation, the homepage UI and live availability: the booking form calls Server Actions that read PostgreSQL.
+The long-term goal is real engineering depth: a booking engine that handles many concurrent users, a host dashboard, CRM and analytics. See [docs/architecture/c4.md](docs/architecture/c4.md) for the target architecture. Today the project has the foundation, the homepage UI and online booking: guests find a time, hold a table, give their details and get a booking reference, through Server Actions backed by PostgreSQL.
 
 ## Stack and commands
 

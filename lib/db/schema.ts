@@ -136,6 +136,20 @@ export const bookings = pgTable(
      * e.g. by staff or scripts.
      */
     holderKey: text("holder_key"),
+    /**
+     * Short code the guest quotes, e.g. "7K3Q9P" (shown as HW-7K3Q9P). Set
+     * when the booking is confirmed.
+     */
+    reference: text("reference"),
+    // Contact details for this booking, as the guest gave them. Kept on the
+    // booking rather than in a guest record: addresses aren't verified yet,
+    // so one booking must never change details another booking relies on.
+    guestName: text("guest_name"),
+    guestEmail: text("guest_email"),
+    guestPhone: text("guest_phone"),
+    /** Special requests, e.g. a high chair or an allergy. */
+    notes: text("notes"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -165,6 +179,14 @@ export const bookings = pgTable(
       "bookings_hold_expiry",
       sql`(${table.status} = 'held') = (${table.holdExpiresAt} is not null)`,
     ),
+    unique("bookings_reference_unique").on(table.reference),
+    // A confirmed booking always says who it's for, how to quote it and when
+    // it was confirmed.
+    check(
+      "bookings_confirmed_details",
+      sql`${table.status} <> 'confirmed' or (${table.guestName} is not null and ${table.reference} is not null and ${table.confirmedAt} is not null)`,
+    ),
+    check("bookings_notes_length", sql`char_length(${table.notes}) <= 500`),
   ],
 );
 

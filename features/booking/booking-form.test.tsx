@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "@/components/ui/sonner";
 import {
+  HOLD_EXPIRED_MESSAGE,
+  HoldExpiredError,
   HoldLimitError,
   TOO_MANY_HOLD_ATTEMPTS_MESSAGE,
   TOO_MANY_LIVE_HOLDS_MESSAGE,
@@ -136,6 +138,7 @@ describe("BookingForm", () => {
       getAvailability: () => Promise.reject(new Error("Network down")),
       holdTable: () => Promise.reject(new Error("unused")),
       releaseHold: () => Promise.resolve(),
+      confirmBooking: () => Promise.reject(new Error("unused")),
     };
     const { user } = renderForm({ service });
 
@@ -154,6 +157,7 @@ describe("BookingForm", () => {
       getAvailability: () => responses[call++].promise,
       holdTable: () => Promise.reject(new Error("unused")),
       releaseHold: () => Promise.resolve(),
+      confirmBooking: () => Promise.reject(new Error("unused")),
     };
     const { user } = renderForm({ service });
     await pickDate(user, /November 27/);
@@ -231,6 +235,115 @@ describe("BookingForm", () => {
       },
     );
 
+    describe("completing the booking", () => {
+      async function holdFirstTime(
+        service = createMockAvailabilityService({ delayMs: 0 }),
+      ) {
+        const { user } = renderForm({ service });
+        const [first] = await showTimes(user);
+        await user.click(first);
+        await screen.findByRole("heading", { name: "Your details" });
+        return { user, first };
+      }
+
+      async function fillDetails(user: ReturnType<typeof userEvent.setup>) {
+        await user.type(screen.getByLabelText("Name"), "Alex Doe");
+        await user.type(screen.getByLabelText("Email"), "alex@example.com");
+        await user.type(screen.getByLabelText("Phone"), "416 555 0199");
+      }
+
+      it("asks for details once a table is held, saying until when", async () => {
+        await holdFirstTime();
+
+        expect(
+          screen.getByText(/We’re holding this table until 12:10 pm/),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByLabelText("Special requests (optional)"),
+        ).toBeInTheDocument();
+      });
+
+      it("shows the reference and moves focus to it once confirmed", async () => {
+        const { user } = await holdFirstTime();
+        await fillDetails(user);
+
+        await user.click(
+          screen.getByRole("button", { name: "Confirm booking" }),
+        );
+
+        const heading = await screen.findByRole("heading", {
+          name: "You’re booked, Alex Doe",
+        });
+        expect(heading).toHaveFocus();
+        expect(screen.getByText(/^HW-[2-9A-HJ-NP-Z]{6}$/)).toBeInTheDocument();
+        expect(screen.getByText("Friday 27 November 2026")).toBeInTheDocument();
+        expect(
+          screen.queryByRole("button", { name: "Find a table" }),
+        ).not.toBeInTheDocument();
+      });
+
+      it("explains each missing detail and focuses the first one", async () => {
+        const { service } = spiedService();
+        const confirmBooking = vi.spyOn(service, "confirmBooking");
+        const { user } = await holdFirstTime(service);
+        await user.type(screen.getByLabelText("Email"), "alex@");
+
+        await user.click(
+          screen.getByRole("button", { name: "Confirm booking" }),
+        );
+
+        const name = screen.getByLabelText("Name");
+        expect(name).toHaveFocus();
+        expect(name).toHaveAccessibleDescription("Enter your name.");
+        expect(screen.getByLabelText("Email")).toHaveAccessibleDescription(
+          "Enter an email address like name@example.com.",
+        );
+        expect(screen.getByLabelText("Phone")).toBeInvalid();
+        expect(confirmBooking).not.toHaveBeenCalled();
+
+        await user.type(name, "Alex");
+        expect(name).not.toBeInvalid();
+      });
+
+      it("sends the guest back to the times when the hold has run out", async () => {
+        const { service } = spiedService();
+        vi.spyOn(service, "confirmBooking").mockRejectedValue(
+          new HoldExpiredError(HOLD_EXPIRED_MESSAGE),
+        );
+        const { user, first } = await holdFirstTime(service);
+        await fillDetails(user);
+
+        await user.click(
+          screen.getByRole("button", { name: "Confirm booking" }),
+        );
+
+        expect(await screen.findByText(HOLD_EXPIRED_MESSAGE)).toBeVisible();
+        expect(
+          screen.queryByRole("heading", { name: "Your details" }),
+        ).not.toBeInTheDocument();
+        expect(first).not.toBeChecked();
+      });
+
+      it("starts a fresh search after “Book another table”", async () => {
+        const { user } = await holdFirstTime();
+        await fillDetails(user);
+        await user.click(
+          screen.getByRole("button", { name: "Confirm booking" }),
+        );
+
+        await user.click(
+          await screen.findByRole("button", { name: "Book another table" }),
+        );
+
+        expect(
+          screen.getByRole("button", { name: "Find a table" }),
+        ).toBeInTheDocument();
+        expect(
+          screen.queryByRole("heading", { name: "Your details" }),
+        ).not.toBeInTheDocument();
+      });
+    });
+
     it("releases the table when the party size changes", async () => {
       const { service, holdTable, releaseHold } = spiedService();
       const { user } = renderForm({ service });
@@ -273,6 +386,7 @@ describe("BookingForm", () => {
           return response.promise;
         },
         releaseHold,
+        confirmBooking: () => Promise.reject(new Error("unused")),
       };
       const holdFor = (request: HoldRequest, id: string): TableHold => ({
         id,
