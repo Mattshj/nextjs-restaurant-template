@@ -4,7 +4,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { locations as siteLocations } from "@/lib/data/locations";
 import { connectTestDb, truncateAll } from "@/tests/integration/db";
 
-import { bookings, diningTables, locations, serviceTimes } from "./schema";
+import { isOverlapConflict } from "./availability";
+import {
+  BOOKINGS_NO_OVERLAP,
+  bookings,
+  diningTables,
+  locations,
+  serviceTimes,
+} from "./schema";
 import { seed } from "./seed";
 
 const { db, close } = connectTestDb();
@@ -155,6 +162,71 @@ describe("schema constraints", () => {
           .where(eq(locations.id, "downtown")),
       ).rejects.toThrow();
     }
+  });
+
+  describe(`${BOOKINGS_NO_OVERLAP}`, () => {
+    it("rejects a booking that overlaps another on the same table", async () => {
+      const table = await tableAt("downtown");
+      await db
+        .insert(bookings)
+        .values({ ...bookingFor(table), status: "confirmed" });
+
+      const overlapping = db.insert(bookings).values({
+        ...bookingFor(table),
+        startTime: "20:00",
+        endTime: "22:00",
+        status: "held",
+        holdExpiresAt: new Date("2026-12-04T19:10:00Z"),
+      });
+
+      await expect(overlapping).rejects.toSatisfy(isOverlapConflict);
+    });
+
+    it("counts expired holds, which the availability service clears", async () => {
+      const table = await tableAt("downtown");
+      const hold = {
+        ...bookingFor(table),
+        status: "held" as const,
+        holdExpiresAt: new Date("2020-01-01T00:00:00Z"),
+      };
+      await db.insert(bookings).values(hold);
+
+      await expect(db.insert(bookings).values(hold)).rejects.toSatisfy(
+        isOverlapConflict,
+      );
+    });
+
+    it("allows back-to-back seatings and the same time on another table", async () => {
+      const [first, second] = await db
+        .select()
+        .from(diningTables)
+        .where(eq(diningTables.locationId, "downtown"))
+        .limit(2);
+
+      await db.insert(bookings).values([
+        { ...bookingFor(first), status: "confirmed" },
+        {
+          ...bookingFor(first),
+          startTime: "21:00",
+          endTime: "23:00",
+          status: "confirmed",
+        },
+        { ...bookingFor(second), status: "confirmed" },
+      ]);
+
+      expect(await db.$count(bookings)).toBe(3);
+    });
+
+    it("ignores cancelled bookings", async () => {
+      const table = await tableAt("downtown");
+
+      await db.insert(bookings).values([
+        { ...bookingFor(table), status: "cancelled" },
+        { ...bookingFor(table), status: "confirmed" },
+      ]);
+
+      expect(await db.$count(bookings)).toBe(2);
+    });
   });
 
   it("rejects a table with more than 12 seats", async () => {

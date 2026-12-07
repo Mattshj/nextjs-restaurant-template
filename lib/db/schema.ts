@@ -101,9 +101,19 @@ export const bookingStatus = pgEnum("booking_status", [
 ]);
 
 /**
+ * Exclusion constraint on `bookings`: no two bookings that aren't cancelled
+ * may overlap in time on the same table, so concurrent requests can never
+ * double-book. Drizzle can't declare exclusion constraints, so it lives in
+ * the custom migration `drizzle/0002_bookings_no_overlap.sql`. It counts
+ * expired holds too (a constraint can't read the clock), so code that reuses
+ * a table must first clear the expired holds in the way.
+ */
+export const BOOKINGS_NO_OVERLAP = "bookings_no_overlap";
+
+/**
  * A table reserved for a party. A short-lived hold is a booking with status
  * `held` and an expiry time, so holds and confirmed bookings share one table
- * and one set of constraints.
+ * and one set of constraints, including {@link BOOKINGS_NO_OVERLAP}.
  */
 export const bookings = pgTable(
   "bookings",
