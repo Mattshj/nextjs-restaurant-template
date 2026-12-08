@@ -49,6 +49,6 @@ export default defineConfig({
     // database and never leave holds in one. Integration tests cover the
     // PostgreSQL service. Staff sign-in tests need DATABASE_URL and a
     // staff account (see e2e/staff.spec.ts), which CI provides.
-    env: { AVAILABILITY_SOURCE: "mock" },
+    env: { BOOKING_SERVICE: "mock" },
   },
 });

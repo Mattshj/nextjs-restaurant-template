@@ -26,7 +26,7 @@ import {
 import type { HoldRequest, LocationId } from "@/lib/types";
 import { connectTestDb, truncateAll } from "@/tests/integration/db";
 
-import { createDatabaseAvailabilityService } from "./availability";
+import { createDatabaseBookingService } from "./bookings";
 import { bookings, diningTables, locations } from "./schema";
 import { seed } from "./seed";
 
@@ -38,7 +38,7 @@ const FRIDAY = "2026-12-04";
 const MONDAY = "2026-12-07";
 
 function serviceAt(now: Date) {
-  return createDatabaseAvailabilityService(db, { now: () => now });
+  return createDatabaseBookingService(db, { now: () => now });
 }
 
 const service = serviceAt(NOON);

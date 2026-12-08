@@ -10,7 +10,7 @@ import {
   SIGN_IN_MISSING_MESSAGE,
   TOO_MANY_SIGN_IN_ATTEMPTS_MESSAGE,
 } from "@/lib/auth/rules";
-import { getSignInRateLimiter } from "@/lib/availability";
+import { getSignInRateLimiter } from "@/lib/services";
 import { getClientKey } from "@/lib/client-key";
 
 /** What the sign-in form shows after an attempt. */

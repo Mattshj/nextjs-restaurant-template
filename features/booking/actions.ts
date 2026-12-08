@@ -1,6 +1,6 @@
 "use server";
 
-import { getAvailabilityService, getHoldRateLimiter } from "@/lib/availability";
+import { getBookingService, getHoldRateLimiter } from "@/lib/services";
 import {
   BookingRequestError,
   HoldLimitError,
@@ -29,7 +29,7 @@ export async function findTablesAction(
   input: unknown,
 ): Promise<ActionResult<TimeSlot[]>> {
   return toActionResult(() =>
-    getAvailabilityService().getAvailability(parseAvailabilityRequest(input)),
+    getBookingService().getAvailability(parseAvailabilityRequest(input)),
   );
 }
 
@@ -52,7 +52,7 @@ export async function holdTableAction(
     if (!(await getHoldRateLimiter().consume(client.key))) {
       throw new HoldLimitError(TOO_MANY_HOLD_ATTEMPTS_MESSAGE);
     }
-    return getAvailabilityService().holdTable(request, client);
+    return getBookingService().holdTable(request, client);
   });
 }
 
@@ -64,7 +64,7 @@ export async function holdTableAction(
  */
 export async function releaseHoldAction(holdId: unknown): Promise<void> {
   if (typeof holdId !== "string") return;
-  await getAvailabilityService().releaseHold(holdId);
+  await getBookingService().releaseHold(holdId);
 }
 
 /**
@@ -86,6 +86,6 @@ export async function confirmBookingAction(
     if (typeof holdId !== "string") {
       throw new BookingRequestError("Invalid booking request.");
     }
-    return getAvailabilityService().confirmBooking(holdId, guest);
+    return getBookingService().confirmBooking(holdId, guest);
   });
 }

@@ -39,11 +39,11 @@ components/ui/       shadcn components, restyled to Hearthwick
 components/          Shared layout pieces (SiteHeader, SiteFooter, SectionHeader)
 features/<feature>/  Feature compositions, e.g. features/booking, features/manage-booking, features/home
 lib/                 Utilities (cn), shared types and static content
-lib/mock/            In-memory availability service for unit tests and demos without a database
-lib/availability.ts  The one place that picks the availability service (server-only)
+lib/mock/            In-memory booking service for unit tests and demos without a database
+lib/services.ts      The one place that picks the booking service and rate limiters (server-only)
 lib/auth/            Staff auth: Better Auth factory (config.ts), data access layer (index.ts), staff accounts
 lib/host/            Host dashboard: URL helpers (day.ts), rules and messages (rules.ts), staff-only data access (index.ts)
-lib/db/              Drizzle schema, client, seed data, the database availability service, host queries, shared seating helpers (seating.ts)
+lib/db/              Drizzle schema, client, seed data, the database booking service, host queries, shared seating helpers (seating.ts)
 drizzle/             Generated SQL migrations (never edited by hand)
 scripts/             Database scripts run with tsx (migrate, seed)
 tests/integration/   Integration test setup; the test database must end in "_test"
@@ -104,7 +104,7 @@ The approved homepage design is [docs/design-reference/homepage-design-reference
 - Accessibility: semantic HTML, a label on every input, visible focus, full keyboard support, WCAG AA contrast, `prefers-reduced-motion` respected.
 - Responsive and mobile-first; check at 375px, 768px and 1440px.
 - **Don't invent content.** Keep `[PRICE]`, `[ADDRESS]` and photo placeholders until real content is provided. No real people's names, photos, phone numbers or addresses.
-- Availability sits behind a typed interface (`AvailabilityService` in `lib/types.ts`). On the server, `lib/availability.ts` picks the PostgreSQL service (`lib/db/availability.ts`) or the mock (`AVAILABILITY_SOURCE=mock`). In the browser, the booking form and the manage-booking page reach it through the Server Actions in `features/booking/actions.ts` and `features/manage-booking/actions.ts`, each typed with only the part it uses (`BookingFlowService`, `ManageBookingService`), so the UI never changes when the source does. Booking rules (party size, booking window, hold length, same-day notice, per-client hold limits) live in `lib/booking.ts`. Guests don't sign in, so per-client limits key on `getClientKey()` (`lib/client-key.ts`), a keyed hash of the IP address; never store raw addresses. A booking is managed by reference plus email: every manage action re-checks both, counts towards the manage rate limit, and answers any mismatch with the same `BookingNotFoundError` message.
+- Bookings sit behind a typed interface (`BookingService` in `lib/types.ts`): availability, holds, confirming, and finding, changing and cancelling a booking. On the server, `lib/services.ts` picks the PostgreSQL service (`lib/db/bookings.ts`) or the mock (`BOOKING_SERVICE=mock`). In the browser, the booking form and the manage-booking page reach it through the Server Actions in `features/booking/actions.ts` and `features/manage-booking/actions.ts`, each typed with only the part it uses (`BookingFlowService`, `ManageBookingService`), so the UI never changes when the source does. Booking rules (party size, booking window, hold length, same-day notice, per-client hold limits) live in `lib/booking.ts`. Guests don't sign in, so per-client limits key on `getClientKey()` (`lib/client-key.ts`), a keyed hash of the IP address; never store raw addresses. A booking is managed by reference plus email: every manage action re-checks both, counts towards the manage rate limit, and answers any mismatch with the same `BookingNotFoundError` message.
 - Server Actions take `unknown` arguments, parse them with the helpers in `lib/booking.ts`, and return expected failures as values (`ActionResult`), because production builds hide thrown error messages. In the UI, show failures with `messageForGuest(error)` (`lib/booking.ts`), which hides anything that isn't a booking error.
 - State that belongs in the URL (e.g. the booking location, `?location=`) is read with `useSearchParams` inside `<Suspense>`, so the rest of the page stays prerendered.
 - Tests are colocated as `*.test.ts(x)` and query by role, label or text.

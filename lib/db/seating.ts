@@ -26,7 +26,7 @@ import {
 
 /*
  * Building blocks for putting a party at a table, shared by online
- * bookings (lib/db/availability.ts) and walk-ins (lib/db/host.ts), so both
+ * bookings (lib/db/bookings.ts) and walk-ins (lib/db/host.ts), so both
  * follow the same rules and the same constraint referees both.
  */
 

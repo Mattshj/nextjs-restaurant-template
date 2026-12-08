@@ -145,7 +145,7 @@ export type HoldClient = {
  * so the PostgreSQL service, the in-memory mock and the Server Action
  * adapter the browser uses are interchangeable.
  */
-export type AvailabilityService = {
+export type BookingService = {
   /** Open start times for the request, earliest first. Empty when fully booked. */
   getAvailability(request: AvailabilityRequest): Promise<TimeSlot[]>;
   /**
@@ -221,14 +221,14 @@ export type RateLimiter = {
   consume(key: string): Promise<boolean>;
 };
 
-/** The part of {@link AvailabilityService} the booking form uses. */
+/** The part of {@link BookingService} the booking form uses. */
 export type BookingFlowService = Pick<
-  AvailabilityService,
+  BookingService,
   "getAvailability" | "holdTable" | "releaseHold" | "confirmBooking"
 >;
 
-/** The part of {@link AvailabilityService} the manage-booking page uses. */
+/** The part of {@link BookingService} the manage-booking page uses. */
 export type ManageBookingService = Pick<
-  AvailabilityService,
+  BookingService,
   "findBooking" | "getTimesForChange" | "changeBooking" | "cancelBooking"
 >;

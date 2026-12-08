@@ -37,7 +37,7 @@ import type {
   TimeSlot,
 } from "@/lib/types";
 
-import { actionAvailabilityService } from "./action-service";
+import { actionBookingService } from "./action-service";
 import { BookingConfirmation } from "./booking-confirmation";
 import { DateField } from "./date-field";
 import { GuestDetailsForm } from "./guest-details-form";
@@ -54,7 +54,7 @@ type BookingFormProps = {
   locationId: LocationId;
   /** Called when the guest picks another location. Omit to make it read-only. */
   onLocationChange?: (locationId: LocationId) => void;
-  /** Availability source: Server Actions by default; tests inject their own. */
+  /** Booking service: Server Actions by default; tests inject their own. */
   service?: BookingFlowService;
 };
 
@@ -74,7 +74,7 @@ const labelClass = "text-sm font-semibold text-muted-on-graphite";
 export function BookingForm({
   locationId,
   onLocationChange,
-  service = actionAvailabilityService,
+  service = actionBookingService,
 }: BookingFormProps) {
   const [date, setDate] = useState<Date>();
   const [dateMissing, setDateMissing] = useState(false);

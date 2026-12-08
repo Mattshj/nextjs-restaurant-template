@@ -11,15 +11,15 @@ import {
   MAX_LIVE_HOLDS_PER_CLIENT,
   SlotUnavailableError,
 } from "@/lib/booking";
-import type { AvailabilityRequest, AvailabilityService } from "@/lib/types";
+import type { AvailabilityRequest, BookingService } from "@/lib/types";
 
-import { createMockAvailabilityService } from "./availability";
+import { createMockBookingService } from "./bookings";
 
 // Wednesday 25 November 2026, noon.
 const noon = new Date(2026, 10, 25, 12, 0);
 
 function serviceAt(now: Date) {
-  return createMockAvailabilityService({ now: () => now, delayMs: 0 });
+  return createMockBookingService({ now: () => now, delayMs: 0 });
 }
 
 const tomorrowForTwo: AvailabilityRequest = {
@@ -30,7 +30,7 @@ const tomorrowForTwo: AvailabilityRequest = {
 
 const times = (slots: { time: string }[]) => slots.map((slot) => slot.time);
 
-describe("mock availability service", () => {
+describe("mock booking service", () => {
   it("returns evening times in order, the same ones on every call", async () => {
     const service = serviceAt(noon);
 
@@ -140,7 +140,7 @@ describe("mock availability service", () => {
 
     it("frees the table once the hold expires", async () => {
       let clock = noon;
-      const service = createMockAvailabilityService({
+      const service = createMockBookingService({
         now: () => clock,
         delayMs: 0,
       });
@@ -197,7 +197,7 @@ describe("mock availability service", () => {
 
       it("counts only live holds: released and expired ones free a place", async () => {
         let clock = noon;
-        const service = createMockAvailabilityService({
+        const service = createMockBookingService({
           now: () => clock,
           delayMs: 0,
         });
@@ -250,7 +250,7 @@ describe("mock availability service", () => {
 
       it("refuses an unknown, released, expired or already confirmed hold", async () => {
         let clock = noon;
-        const service = createMockAvailabilityService({
+        const service = createMockBookingService({
           now: () => clock,
           delayMs: 0,
         });
@@ -295,7 +295,7 @@ describe("mock manage booking", () => {
   };
 
   /** Books the n-th open slot tomorrow; returns its lookup and every open slot. */
-  async function bookTomorrow(service: AvailabilityService, n = 0) {
+  async function bookTomorrow(service: BookingService, n = 0) {
     const slots = (await service.getAvailability(tomorrowForTwo)).map(
       (slot) => ({ ...tomorrowForTwo, time: slot.time }),
     );
@@ -342,7 +342,7 @@ describe("mock manage booking", () => {
 
   it("stops changes once the booking has started", async () => {
     let clock = noon;
-    const service = createMockAvailabilityService({
+    const service = createMockBookingService({
       now: () => clock,
       delayMs: 0,
     });
