@@ -71,6 +71,25 @@ test.describe("staff sign-in", () => {
 
     await expect(page).toHaveURL(/\/host$/);
     await expect(page.getByText(`Signed in as ${account.name}`)).toBeVisible();
+    // Today at the default location. The e2e database has no bookings
+    // (bookings go to the in-memory mock), so the sheet is empty.
+    const main = page.getByRole("main");
+    await expect(
+      main.getByRole("heading", { level: 2, name: /^Downtown · / }),
+    ).toBeVisible();
+    await expect(main.getByText("Today", { exact: true })).toBeVisible();
+    await expect(main.getByText("No bookings for this day yet.")).toBeVisible();
+
+    await main
+      .getByRole("navigation", { name: "Locations" })
+      .getByRole("link", { name: "Riverside" })
+      .click();
+    await expect(page).toHaveURL(/\/host\?location=riverside&date=/);
+    await expect(
+      main.getByRole("heading", { level: 2, name: /^Riverside · / }),
+    ).toBeVisible();
+    await main.getByRole("link", { name: "Next day" }).click();
+    await expect(main.getByRole("link", { name: "Today" })).toBeVisible();
 
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/sign-in$/);

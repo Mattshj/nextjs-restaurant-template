@@ -1,0 +1,69 @@
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { DayNav } from "./day-nav";
+
+describe("DayNav", () => {
+  it("links to each location on the same day, marking the current one", () => {
+    render(
+      <DayNav locationId="riverside" date="2026-12-09" today="2026-12-09" />,
+    );
+
+    const nav = screen.getByRole("navigation", { name: "Locations" });
+    expect(
+      within(nav).getByRole("link", { name: "Riverside" }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Old Town" })).toHaveAttribute(
+      "href",
+      "/host?location=old-town&date=2026-12-09",
+    );
+    expect(
+      within(nav).getByRole("link", { name: "Downtown" }),
+    ).not.toHaveAttribute("aria-current");
+  });
+
+  it("steps a day either way at the same location", () => {
+    render(
+      <DayNav locationId="downtown" date="2026-12-31" today="2026-12-31" />,
+    );
+
+    const days = screen.getByRole("navigation", { name: "Days" });
+    expect(
+      within(days).getByRole("link", { name: "Previous day" }),
+    ).toHaveAttribute("href", "/host?location=downtown&date=2026-12-30");
+    expect(
+      within(days).getByRole("link", { name: "Next day" }),
+    ).toHaveAttribute("href", "/host?location=downtown&date=2027-01-01");
+  });
+
+  it("offers a way back to today only when away from it", () => {
+    const { rerender } = render(
+      <DayNav locationId="downtown" date="2026-12-09" today="2026-12-09" />,
+    );
+    expect(
+      screen.queryByRole("link", { name: "Today" }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <DayNav locationId="downtown" date="2026-12-20" today="2026-12-09" />,
+    );
+    expect(screen.getByRole("link", { name: "Today" })).toHaveAttribute(
+      "href",
+      "/host?location=downtown&date=2026-12-09",
+    );
+  });
+
+  it("jumps to any date at the current location", () => {
+    render(
+      <DayNav locationId="old-town" date="2026-12-09" today="2026-12-09" />,
+    );
+
+    const date = screen.getByLabelText("Go to date");
+    expect(date).toHaveValue("2026-12-09");
+    const form = date.closest("form");
+    expect(form).toHaveAttribute("action", "/host");
+    expect(form?.querySelector('input[name="location"]')).toHaveValue(
+      "old-town",
+    );
+  });
+});

@@ -87,6 +87,8 @@ jobs:
       - uses: ./.github/actions/setup
 
       - run: pnpm db:migrate
+      # Locations and tables, which the host dashboard reads.
+      - run: pnpm db:seed
       - name: Create the staff account the tests sign in with
         run: pnpm staff:create --name "$E2E_STAFF_NAME" --email "$E2E_STAFF_EMAIL" --role host
         env:

@@ -104,6 +104,24 @@ export type BookingChange = {
   partySize: number;
 };
 
+/** A booking on a host's sheet for one day at one location. */
+export type DayBooking = {
+  id: string;
+  /** Without the `HW-` prefix. */
+  reference: string;
+  status: "confirmed" | "cancelled";
+  /** Start and end of the seating, `HH:mm`. */
+  time: string;
+  endTime: string;
+  partySize: number;
+  /** Floor name of the table, e.g. "T4". */
+  table: string;
+  guestName: string;
+  guestPhone: string;
+  /** Special requests; empty for none. */
+  notes: string;
+};
+
 /**
  * Who is asking for a hold. Set on the server only (from the request, never
  * from guest input), so per-client limits apply.

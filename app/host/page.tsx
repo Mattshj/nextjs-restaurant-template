@@ -2,8 +2,11 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { Button } from "@/components/ui/button";
+import { DayNav } from "@/features/host/day-nav";
+import { DaySheet } from "@/features/host/day-sheet";
 import { signOutAction } from "@/features/staff/actions";
 import { requireStaff } from "@/lib/auth";
+import { getDaySheet } from "@/lib/host";
 
 export const metadata: Metadata = {
   title: "Host dashboard",
@@ -13,11 +16,13 @@ export const metadata: Metadata = {
 const roleNames = { host: "Host", manager: "Manager" } as const;
 
 /**
- * The host dashboard, for signed-in staff. The heading is in the static
- * shell; what depends on who is signed in streams in behind `<Suspense>`,
- * and `requireStaff` sends anyone else to `/sign-in`.
+ * The host dashboard: a location's bookings for a day, chosen with
+ * `?location=` and `?date=` (today at the location by default). The heading
+ * is in the static shell; the rest depends on who is signed in and on the
+ * URL, so it streams in behind `<Suspense>`. Anyone not signed in is sent
+ * to `/sign-in`.
  */
-export default function HostPage() {
+export default function HostPage({ searchParams }: PageProps<"/host">) {
   return (
     <main id="main-content" className="flex-1">
       <div className="page-container flex flex-col gap-8 py-12 md:py-16">
@@ -25,31 +30,46 @@ export default function HostPage() {
           Host dashboard
         </h1>
         <Suspense
-          fallback={<p className="text-muted-foreground">Checking sign-in…</p>}
+          fallback={<p className="text-muted-foreground">Loading bookings…</p>}
         >
-          <SignedInStaff />
+          <Dashboard searchParams={searchParams} />
         </Suspense>
       </div>
     </main>
   );
 }
 
-async function SignedInStaff() {
+async function Dashboard({
+  searchParams,
+}: {
+  searchParams: PageProps<"/host">["searchParams"];
+}) {
   const member = await requireStaff();
+  const sheet = await getDaySheet(await searchParams);
 
   return (
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-      <p className="text-lg">
-        Signed in as <strong className="font-semibold">{member.name}</strong>{" "}
-        <span className="text-muted-foreground">
-          · {roleNames[member.role]}
-        </span>
-      </p>
-      <form action={signOutAction}>
-        <Button type="submit" variant="outline">
-          Sign out
-        </Button>
-      </form>
-    </div>
+    <>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-lg">
+          Signed in as <strong className="font-semibold">{member.name}</strong>{" "}
+          <span className="text-muted-foreground">
+            · {roleNames[member.role]}
+          </span>
+        </p>
+        <form action={signOutAction}>
+          <Button type="submit" variant="outline">
+            Sign out
+          </Button>
+        </form>
+      </div>
+      <div className="rounded-banner surface-dark p-6 md:p-8">
+        <DayNav
+          locationId={sheet.locationId}
+          date={sheet.date}
+          today={sheet.today}
+        />
+      </div>
+      <DaySheet sheet={sheet} />
+    </>
   );
 }
