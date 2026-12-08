@@ -100,12 +100,32 @@ export function overlappingBookings(
 }
 
 /**
+ * Makes writes to one table's seatings take turns until the transaction
+ * ends. {@link BOOKINGS_NO_OVERLAP} is checked after each row is written,
+ * so two transactions writing overlapping rows at the same moment would
+ * each wait for the other: a deadlock PostgreSQL only breaks after a
+ * second, failing one of them. Taking turns, the second writer sees the
+ * first one's committed row and fails the constraint straight away.
+ *
+ * Call it before any write that can bring a row into the constraint.
+ * Writers that lock several tables must lock them in one order (callers
+ * use seats, then label), so two of them can't wait for each other.
+ */
+export async function lockTable(tx: Transaction, tableId: string) {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`table:${tableId}`}, 0))`,
+  );
+}
+
+/**
  * Runs `write` for each table in turn until one succeeds. The list of
  * free tables can be stale by the time we write: another guest may take
  * one in between. BOOKINGS_NO_OVERLAP makes the database the referee, so
  * a lost race fails the write and we try the next table. Each attempt is
- * a savepoint, so losing one doesn't abort the transaction.
+ * a savepoint, so losing one doesn't abort the transaction; the table's
+ * lock (see {@link lockTable}) is kept until the transaction ends.
  *
+ * @param tableIds - in one consistent order: seats, then label.
  * @throws {SlotUnavailableError} if every table was taken.
  */
 export async function onFirstFreeTable<T>(
@@ -115,7 +135,10 @@ export async function onFirstFreeTable<T>(
 ): Promise<T> {
   for (const tableId of tableIds) {
     try {
-      return await tx.transaction((attempt) => write(attempt, tableId));
+      return await tx.transaction(async (attempt) => {
+        await lockTable(attempt, tableId);
+        return write(attempt, tableId);
+      });
     } catch (error) {
       if (!isOverlapConflict(error)) throw error;
     }

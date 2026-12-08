@@ -104,8 +104,9 @@ test.describe("staff sign-in", () => {
     page,
   }, testInfo) => {
     needsAccount();
-    // Each browser project runs this against the same database at once.
-    const name = `E2E ${testInfo.project.name}`;
+    // Each browser project runs this against the same database at once,
+    // and a retry mustn't find the walk-in a failed attempt left behind.
+    const name = `E2E ${testInfo.project.name} ${testInfo.retry}`;
     await page.goto("/sign-in");
     await signIn(page, account.email, account.password);
     await expect(page).toHaveURL(/\/host$/);
@@ -126,9 +127,13 @@ test.describe("staff sign-in", () => {
     );
     await expect(outcome).toHaveText(/^Seated at T\d+ until /);
 
-    const remove = main.getByRole("button", { name: `Remove ${name}` });
+    const removeButton = { name: `Remove ${name}` };
+    const remove = main.getByRole("button", removeButton);
     await expect(remove).toHaveCount(1);
-    const row = main.getByRole("row").filter({ has: remove });
+    // `has` is matched inside each row, so it can't start from `main`.
+    const row = main
+      .getByRole("row")
+      .filter({ has: page.getByRole("button", removeButton) });
     await expect(row.getByText("Seated", { exact: true })).toBeVisible();
     await expect(row.getByText("Walk-in", { exact: true })).toBeVisible();
 

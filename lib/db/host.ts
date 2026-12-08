@@ -33,6 +33,7 @@ import {
   fitsParty,
   isOverlapConflict,
   isReferenceTaken,
+  lockTable,
   onFirstFreeTable,
   overlappingBookings,
 } from "./seating";
@@ -159,6 +160,7 @@ export async function markArrival(
     .select({
       status: bookings.status,
       arrival: bookings.arrival,
+      tableId: bookings.tableId,
       source: bookings.source,
       date: bookings.serviceDate,
       time: bookings.startTime,
@@ -181,29 +183,34 @@ export async function markArrival(
   }
 
   const removeWalkIn = arrival === null && row.source === "walk_in";
+  // Undoing a no-show puts the booking back in `bookings_no_overlap`.
+  const rejoinsTable = row.arrival === "no_show";
   try {
-    const updated = await db
-      .update(bookings)
-      .set(
-        removeWalkIn
-          ? {
-              status: "cancelled",
-              cancelledAt: now,
-              arrival: null,
-              arrivalMarkedAt: null,
-            }
-          : { arrival, arrivalMarkedAt: arrival ? now : null },
-      )
-      .where(
-        and(
-          eq(bookings.id, bookingId),
-          eq(bookings.status, "confirmed"),
-          row.arrival === null
-            ? isNull(bookings.arrival)
-            : eq(bookings.arrival, row.arrival),
-        ),
-      )
-      .returning({ id: bookings.id });
+    const updated = await db.transaction(async (tx) => {
+      if (rejoinsTable) await lockTable(tx, row.tableId);
+      return tx
+        .update(bookings)
+        .set(
+          removeWalkIn
+            ? {
+                status: "cancelled",
+                cancelledAt: now,
+                arrival: null,
+                arrivalMarkedAt: null,
+              }
+            : { arrival, arrivalMarkedAt: arrival ? now : null },
+        )
+        .where(
+          and(
+            eq(bookings.id, bookingId),
+            eq(bookings.status, "confirmed"),
+            row.arrival === null
+              ? isNull(bookings.arrival)
+              : eq(bookings.arrival, row.arrival),
+          ),
+        )
+        .returning({ id: bookings.id });
+    });
     if (updated.length === 0) {
       throw new HostActionError(BOOKING_CHANGED_MESSAGE);
     }
