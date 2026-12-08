@@ -15,7 +15,6 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
-import postgres from "postgres";
 
 import {
   BOOKING_CANCELLED_MESSAGE,
@@ -55,6 +54,7 @@ import type {
 } from "@/lib/types";
 
 import type { Database } from "./client";
+import { EXCLUSION_VIOLATION, UNIQUE_VIOLATION, violates } from "./errors";
 import {
   BOOKINGS_NO_OVERLAP,
   bookings,
@@ -68,10 +68,6 @@ const LAST_MINUTE = 24 * 60 - 1;
 
 /** A transaction (or savepoint) on {@link Database}. */
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
-
-/** PostgreSQL error codes for a broken exclusion and unique constraint. */
-const EXCLUSION_VIOLATION = "23P01";
-const UNIQUE_VIOLATION = "23505";
 
 const BOOKINGS_REFERENCE_UNIQUE = "bookings_reference_unique";
 
@@ -665,22 +661,4 @@ export function isOverlapConflict(error: unknown): boolean {
 /** Whether a query failed because a new booking reference was already taken. */
 export function isReferenceTaken(error: unknown): boolean {
   return violates(error, UNIQUE_VIOLATION, BOOKINGS_REFERENCE_UNIQUE);
-}
-
-/**
- * Whether a query failed on the named constraint with the given error code.
- * Drizzle wraps driver errors, so this follows `cause` down to the
- * PostgreSQL error.
- */
-function violates(error: unknown, code: string, constraint: string): boolean {
-  for (
-    let current: unknown = error;
-    current instanceof Error;
-    current = current.cause
-  ) {
-    if (current instanceof postgres.PostgresError) {
-      return current.code === code && current.constraint_name === constraint;
-    }
-  }
-  return false;
 }

@@ -6,6 +6,10 @@ import {
   MANAGE_ATTEMPTS_PER_WINDOW,
   MANAGE_ATTEMPT_WINDOW_MINUTES,
 } from "@/lib/booking";
+import {
+  SIGN_IN_ATTEMPTS_PER_WINDOW,
+  SIGN_IN_ATTEMPT_WINDOW_MINUTES,
+} from "@/lib/auth/rules";
 import { getDb } from "@/lib/db";
 import { createDatabaseAvailabilityService } from "@/lib/db/availability";
 import { createDatabaseRateLimiter } from "@/lib/db/rate-limit";
@@ -57,6 +61,19 @@ export function getManageRateLimiter(): RateLimiter {
     "manage",
     MANAGE_ATTEMPTS_PER_WINDOW,
     MANAGE_ATTEMPT_WINDOW_MINUTES,
+  );
+}
+
+/**
+ * Limits staff sign-in attempts per client ({@link SIGN_IN_ATTEMPTS_PER_WINDOW}
+ * per {@link SIGN_IN_ATTEMPT_WINDOW_MINUTES} minutes), so passwords can't be
+ * guessed at speed.
+ */
+export function getSignInRateLimiter(): RateLimiter {
+  return rateLimiter(
+    "sign-in",
+    SIGN_IN_ATTEMPTS_PER_WINDOW,
+    SIGN_IN_ATTEMPT_WINDOW_MINUTES,
   );
 }
 

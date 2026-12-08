@@ -12,20 +12,22 @@ The long-term goal is real engineering depth: a booking engine that handles many
 - Tailwind CSS v4 (CSS-first config in `app/globals.css`), shadcn/ui (Radix base)
 - Node 24 LTS (`.nvmrc`), pnpm (version pinned in `package.json`)
 - PostgreSQL 16 with Drizzle ORM (`lib/db/`), SQL migrations in `drizzle/`
+- Better Auth (`lib/auth/`) for staff sign-in: email and password, database sessions
 - Vitest + React Testing Library (unit and component tests), Vitest integration tests against a real test database (`*.integration.test.ts`), Playwright (`e2e/`, smoke tests)
 
-| Task              | Command                                                |
-| ----------------- | ------------------------------------------------------ |
-| Dev server        | `pnpm dev`                                             |
-| Lint              | `pnpm lint`                                            |
-| Format            | `pnpm format` / `pnpm format:check`                    |
-| Typecheck         | `pnpm typecheck` (generates Next.js route types first) |
-| Unit tests        | `pnpm test`                                            |
-| Integration tests | `pnpm test:integration` (needs `TEST_DATABASE_URL`)    |
-| DB migrations     | `pnpm db:generate --name <change>`, `pnpm db:migrate`  |
-| Seed data         | `pnpm db:seed`                                         |
-| E2E tests         | `pnpm build && pnpm test:e2e`                          |
-| Build             | `pnpm build`                                           |
+| Task              | Command                                                    |
+| ----------------- | ---------------------------------------------------------- |
+| Dev server        | `pnpm dev`                                                 |
+| Lint              | `pnpm lint`                                                |
+| Format            | `pnpm format` / `pnpm format:check`                        |
+| Typecheck         | `pnpm typecheck` (generates Next.js route types first)     |
+| Unit tests        | `pnpm test`                                                |
+| Integration tests | `pnpm test:integration` (needs `TEST_DATABASE_URL`)        |
+| DB migrations     | `pnpm db:generate --name <change>`, `pnpm db:migrate`      |
+| Seed data         | `pnpm db:seed`                                             |
+| Staff account     | `STAFF_PASSWORD=… pnpm staff:create --name --email --role` |
+| E2E tests         | `pnpm build && pnpm test:e2e`                              |
+| Build             | `pnpm build`                                               |
 
 Run lint, typecheck, tests and format check before every commit. CI (`.github/workflows/ci.yml`) runs the same checks, plus integration tests against PostgreSQL, build and e2e, on every pull request and on `main`.
 
@@ -39,6 +41,7 @@ features/<feature>/  Feature compositions, e.g. features/booking, features/manag
 lib/                 Utilities (cn), shared types and static content
 lib/mock/            In-memory availability service for unit tests and demos without a database
 lib/availability.ts  The one place that picks the availability service (server-only)
+lib/auth/            Staff auth: Better Auth factory (config.ts), data access layer (index.ts), staff accounts
 lib/db/              Drizzle schema, client, seed data and the database availability service
 drizzle/             Generated SQL migrations (never edited by hand)
 scripts/             Database scripts run with tsx (migrate, seed)
@@ -105,4 +108,5 @@ The approved homepage design is [docs/design-reference/homepage-design-reference
 - State that belongs in the URL (e.g. the booking location, `?location=`) is read with `useSearchParams` inside `<Suspense>`, so the rest of the page stays prerendered.
 - Tests are colocated as `*.test.ts(x)` and query by role, label or text.
 - Database rules live in the schema as constraints (checks, composite foreign keys), not only in application code, and each one has an integration test. Schema changes go through `pnpm db:generate`; never edit generated files in `drizzle/`. What the schema builder can't express (e.g. the `bookings_no_overlap` exclusion constraint) goes in a migration created with `pnpm db:generate --custom --name <change>`, documented next to the table in `lib/db/schema.ts`.
-- SEO: every route exports `metadata` (title, description, canonical); add new routes to `app/sitemap.ts`. Absolute URLs come from `SITE_URL` via `lib/seo.ts`. Structured data never contains placeholder content such as `[ADDRESS]`: omit the field until real data exists.
+- Staff pages and actions: Better Auth is a library here, not an HTTP API (no `/api/auth` route). Sign-in and sign-out are Server Actions in `features/staff/actions.ts`. Every staff page reads the session through `requireStaff()` / `getCurrentStaff()` (`lib/auth/index.ts`) inside `<Suspense>`, and every staff Server Action calls `requireStaff()` itself; `proxy.ts` only redirects visitors without a session cookie and is never the only check. Accounts are created with `pnpm staff:create`; there is no public sign-up.
+- SEO: every route exports `metadata` (title, description, canonical); add new public routes to `app/sitemap.ts` (staff pages are `noindex` and left out). Absolute URLs come from `SITE_URL` via `lib/seo.ts`. Structured data never contains placeholder content such as `[ADDRESS]`: omit the field until real data exists.
