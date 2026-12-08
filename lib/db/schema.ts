@@ -264,7 +264,7 @@ export const staff = pgTable(
 /**
  * A signed-in browser (Better Auth's `session`). The cookie holds the
  * token; deleting the row signs that browser out. IP addresses are not
- * recorded (`ip_address` stays null), in line with lib/client-key.ts.
+ * recorded (`ip_address` stays empty), in line with lib/client-key.ts.
  */
 export const staffSessions = pgTable(
   "staff_sessions",

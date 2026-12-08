@@ -101,8 +101,9 @@ describe("signing in", () => {
       .select()
       .from(staffSessions)
       .where(eq(staffSessions.userId, member.id));
-    // No IP address is kept, in line with lib/client-key.ts.
-    expect(row.ipAddress).toBeNull();
+    // No IP address is kept, in line with lib/client-key.ts. With IP
+    // tracking off, Better Auth writes an empty string.
+    expect(row.ipAddress).toBeFalsy();
     const hours = (row.expiresAt.getTime() - Date.now()) / 3_600_000;
     expect(hours).toBeGreaterThan(STAFF_SESSION_HOURS - 0.1);
     expect(hours).toBeLessThanOrEqual(STAFF_SESSION_HOURS);
