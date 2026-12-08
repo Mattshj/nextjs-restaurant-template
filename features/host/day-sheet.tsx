@@ -9,7 +9,10 @@ import {
 } from "@/lib/booking";
 import { locations } from "@/lib/data/locations";
 import type { DaySheet as DaySheetData } from "@/lib/host";
+import type { DayBooking } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+import { ArrivalControls } from "./arrival-controls";
 
 const headerClass = "px-4 py-3 text-sm font-semibold text-muted-foreground";
 const cellClass = "px-4 py-3 align-top";
@@ -19,9 +22,12 @@ const cellClass = "px-4 py-3 align-top";
  * a phone link), how many, which table, special requests and status.
  * Cancelled bookings stay listed, muted, so hosts know why a table freed
  * up, but don't count towards the totals.
+ *
+ * On today's sheet, hosts mark each booking seated or a no-show (once its
+ * time has passed), and can undo the mark.
  */
 export function DaySheet({ sheet }: { sheet: DaySheetData }) {
-  const { locationId, date, today, bookings } = sheet;
+  const { locationId, date, today, now, bookings } = sheet;
   const locationName =
     locations.find((location) => location.id === locationId)?.name ??
     locationId;
@@ -106,8 +112,13 @@ export function DaySheet({ sheet }: { sheet: DaySheetData }) {
                       </span>
                     </td>
                     <th scope="row" className={cn(cellClass, "font-normal")}>
-                      <span className="block font-semibold">
+                      <span className="flex flex-wrap items-center gap-2 font-semibold">
                         {booking.guestName}
+                        {booking.source === "walk_in" && (
+                          <Badge variant="subtle" size="sm">
+                            Walk-in
+                          </Badge>
+                        )}
                       </span>
                       <span className="block text-sm text-muted-foreground">
                         {booking.guestPhone && (
@@ -136,12 +147,15 @@ export function DaySheet({ sheet }: { sheet: DaySheetData }) {
                       )}
                     </td>
                     <td className={cellClass}>
-                      <Badge
-                        variant={cancelled ? "secondary" : "subtle"}
-                        size="sm"
-                      >
-                        {cancelled ? "Cancelled" : "Confirmed"}
-                      </Badge>
+                      <div className="flex flex-col items-start gap-2">
+                        <StatusBadge booking={booking} />
+                        {date === today && !cancelled && (
+                          <ArrivalControls
+                            booking={booking}
+                            due={booking.time <= now}
+                          />
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -154,17 +168,58 @@ export function DaySheet({ sheet }: { sheet: DaySheetData }) {
   );
 }
 
-/** E.g. "5 bookings · 14 guests · 1 cancelled". */
-function summarise(bookings: DaySheetData["bookings"]) {
-  const confirmed = bookings.filter(
-    (booking) => booking.status !== "cancelled",
+function StatusBadge({ booking }: { booking: DayBooking }) {
+  if (booking.status === "cancelled") {
+    return (
+      <Badge variant="secondary" size="sm">
+        Cancelled
+      </Badge>
+    );
+  }
+  if (booking.arrival === "no_show") {
+    return (
+      <Badge variant="secondary" size="sm">
+        No-show
+      </Badge>
+    );
+  }
+  if (booking.arrival === "seated") {
+    return (
+      <Badge variant="primary" size="sm">
+        Seated
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="subtle" size="sm">
+      Confirmed
+    </Badge>
   );
-  const guests = confirmed.reduce((sum, booking) => sum + booking.partySize, 0);
-  const cancelled = bookings.length - confirmed.length;
+}
+
+/**
+ * E.g. "5 bookings · 12 guests · 2 seated · 1 no-show · 1 cancelled".
+ * Cancelled bookings aren't counted as bookings; no-shows are, but their
+ * guests aren't, since they never came.
+ */
+function summarise(bookings: DayBooking[]) {
+  const kept = bookings.filter((booking) => booking.status !== "cancelled");
+  const count = (arrival: DayBooking["arrival"]) =>
+    kept.filter((booking) => booking.arrival === arrival).length;
+  const guests = kept
+    .filter((booking) => booking.arrival !== "no_show")
+    .reduce((sum, booking) => sum + booking.partySize, 0);
+  const seated = count("seated");
+  const noShows = count("no_show");
+  const cancelled = bookings.length - kept.length;
+
   const parts = [
-    `${confirmed.length} ${confirmed.length === 1 ? "booking" : "bookings"}`,
+    `${kept.length} ${kept.length === 1 ? "booking" : "bookings"}`,
     `${guests} ${guests === 1 ? "guest" : "guests"}`,
   ];
+  if (seated > 0) parts.push(`${seated} seated`);
+  if (noShows > 0)
+    parts.push(`${noShows} ${noShows === 1 ? "no-show" : "no-shows"}`);
   if (cancelled > 0) parts.push(`${cancelled} cancelled`);
   return parts.join(" · ");
 }

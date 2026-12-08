@@ -70,7 +70,7 @@ pnpm db:seed            # load locations, tables and service times
 pnpm test:integration   # rebuilds the test database and runs integration tests
 ```
 
-Staff sign in at `/sign-in` to reach the host dashboard at `/host`, which lists each location's bookings by day. There is no public sign-up; create an account with:
+Staff sign in at `/sign-in` to reach the host dashboard at `/host`, which lists each location's bookings by day. On today's sheet, hosts mark guests seated or no-shows (a no-show frees the table) and seat walk-ins at the smallest free table. There is no public sign-up; create an account with:
 
 ```bash
 STAFF_PASSWORD='at least 12 characters' pnpm staff:create --name "Sam Host" --email sam@example.com --role host

@@ -103,10 +103,21 @@ export const bookingStatus = pgEnum("booking_status", [
 ]);
 
 /**
+ * What happened when a confirmed booking's time came, as marked by a host.
+ * Kept apart from `status` (the booking's lifecycle) so a mark can be
+ * undone without losing what the booking was. Null until marked.
+ */
+export const bookingArrival = pgEnum("booking_arrival", ["seated", "no_show"]);
+
+/** Where a booking came from: the website, or a host seating a walk-in. */
+export const bookingSource = pgEnum("booking_source", ["online", "walk_in"]);
+
+/**
  * Exclusion constraint on `bookings`: no two bookings that aren't cancelled
- * may overlap in time on the same table, so concurrent requests can never
- * double-book. Drizzle can't declare exclusion constraints, so it lives in
- * the custom migration `drizzle/0002_bookings_no_overlap.sql`. It counts
+ * or no-shows may overlap in time on the same table, so concurrent requests
+ * can never double-book. Drizzle can't declare exclusion constraints, so it
+ * lives in custom migrations (`drizzle/0002_bookings_no_overlap.sql`, then
+ * `0008_no_show_frees_table.sql`). It counts
  * expired holds too (a constraint can't read the clock), so code that reuses
  * a table must first clear the expired holds in the way.
  */
@@ -152,6 +163,10 @@ export const bookings = pgTable(
     notes: text("notes"),
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    /** Seated or no-show, once a host marks it; see {@link bookingArrival}. */
+    arrival: bookingArrival("arrival"),
+    arrivalMarkedAt: timestamp("arrival_marked_at", { withTimezone: true }),
+    source: bookingSource("source").notNull().default("online"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -192,6 +207,15 @@ export const bookings = pgTable(
     check(
       "bookings_cancelled_at",
       sql`(${table.status} = 'cancelled') = (${table.cancelledAt} is not null)`,
+    ),
+    // Only confirmed bookings are seated or no-shows, and a mark says when.
+    check(
+      "bookings_arrival_confirmed",
+      sql`${table.arrival} is null or ${table.status} = 'confirmed'`,
+    ),
+    check(
+      "bookings_arrival_marked_at",
+      sql`(${table.arrival} is null) = (${table.arrivalMarkedAt} is null)`,
     ),
     check("bookings_notes_length", sql`char_length(${table.notes}) <= 500`),
   ],

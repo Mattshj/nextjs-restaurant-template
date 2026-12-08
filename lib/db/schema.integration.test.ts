@@ -241,6 +241,86 @@ describe("schema constraints", () => {
 
       expect(await db.$count(bookings)).toBe(2);
     });
+
+    it("ignores no-shows, but not seated guests", async () => {
+      const table = await tableAt("downtown");
+      const marked = (arrival: "seated" | "no_show") => ({
+        ...bookingFor(table),
+        status: "confirmed" as const,
+        arrival,
+        arrivalMarkedAt: new Date("2026-12-04T19:20:00Z"),
+      });
+      await db.insert(bookings).values(marked("no_show"));
+
+      // The no-show's table can be given away…
+      await db.insert(bookings).values(marked("seated"));
+      // …but a seated party still holds it.
+      await expect(
+        db
+          .insert(bookings)
+          .values({ ...bookingFor(table), status: "confirmed" }),
+      ).rejects.toSatisfy(isOverlapConflict);
+      // And the no-show can't be undone while someone else is there.
+      await expect(
+        db
+          .update(bookings)
+          .set({ arrival: null, arrivalMarkedAt: null })
+          .where(eq(bookings.arrival, "no_show")),
+      ).rejects.toSatisfy(isOverlapConflict);
+    });
+  });
+
+  describe("arrivals", () => {
+    it("are recorded for confirmed bookings only", async () => {
+      const table = await tableAt("downtown");
+      const arrivalMarkedAt = new Date("2026-12-04T19:05:00Z");
+
+      await expect(
+        db.insert(bookings).values({
+          ...bookingFor(table),
+          status: "cancelled",
+          cancelledAt: arrivalMarkedAt,
+          arrival: "seated",
+          arrivalMarkedAt,
+        }),
+      ).rejects.toThrow();
+      await db.insert(bookings).values({
+        ...bookingFor(table),
+        status: "confirmed",
+        arrival: "seated",
+        arrivalMarkedAt,
+      });
+      expect(await db.$count(bookings)).toBe(1);
+    });
+
+    it("say when they were marked, and only when marked", async () => {
+      const table = await tableAt("downtown");
+
+      await expect(
+        db.insert(bookings).values({
+          ...bookingFor(table),
+          status: "confirmed",
+          arrival: "no_show",
+        }),
+      ).rejects.toThrow();
+      await expect(
+        db.insert(bookings).values({
+          ...bookingFor(table),
+          status: "confirmed",
+          arrivalMarkedAt: new Date("2026-12-04T19:05:00Z"),
+        }),
+      ).rejects.toThrow();
+    });
+
+    it("default bookings to the online source", async () => {
+      const table = await tableAt("downtown");
+      const [row] = await db
+        .insert(bookings)
+        .values({ ...bookingFor(table), status: "confirmed" })
+        .returning({ source: bookings.source, arrival: bookings.arrival });
+
+      expect(row).toEqual({ source: "online", arrival: null });
+    });
   });
 
   describe("confirmed bookings", () => {

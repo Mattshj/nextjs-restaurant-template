@@ -5,15 +5,10 @@ import {
   eq,
   exists,
   gt,
-  gte,
   inArray,
-  lt,
-  lte,
-  ne,
+  isNull,
   notExists,
-  or,
   sql,
-  type SQL,
 } from "drizzle-orm";
 
 import {
@@ -54,25 +49,18 @@ import type {
 } from "@/lib/types";
 
 import type { Database } from "./client";
-import { EXCLUSION_VIOLATION, UNIQUE_VIOLATION, violates } from "./errors";
 import {
-  BOOKINGS_NO_OVERLAP,
-  bookings,
-  diningTables,
-  locations,
-  serviceTimes,
-} from "./schema";
-
-/** Last minute of the day: seatings must end by then (`bookings_time_order`). */
-const LAST_MINUTE = 24 * 60 - 1;
-
-/** A transaction (or savepoint) on {@link Database}. */
-type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
-
-const BOOKINGS_REFERENCE_UNIQUE = "bookings_reference_unique";
-
-/** Draws of a new reference before giving up; a clash is already ~1 in 10⁶. */
-const REFERENCE_ATTEMPTS = 3;
+  LAST_MINUTE,
+  REFERENCE_ATTEMPTS,
+  type Transaction,
+  clearExpiredHolds,
+  fitsParty,
+  isOverlapConflict,
+  isReferenceTaken,
+  onFirstFreeTable,
+  overlappingBookings,
+} from "./seating";
+import { bookings, diningTables, locations, serviceTimes } from "./schema";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -93,12 +81,13 @@ type DatabaseAvailabilityOptions = {
  * - A seating lasts the location's `seating_minutes` and must end by
  *   midnight, so late start times drop out for long seatings.
  * - Confirmed bookings block their table; holds block it until they expire,
- *   so expired holds need no cleanup job. Cancelled bookings never block.
+ *   so expired holds need no cleanup job. Cancelled bookings and no-shows
+ *   never block.
  * - "Today" and the same-day notice ({@link SAME_DAY_LEAD_MINUTES}) use the
  *   location's timezone, not the server's.
  * - A hold takes the smallest free table that seats the party, keeping
  *   large tables for large groups.
- * - Concurrent holds can't double-book: {@link BOOKINGS_NO_OVERLAP} rejects
+ * - Concurrent holds can't double-book: `bookings_no_overlap` rejects
  *   the loser's insert, which then tries the next free table.
  * - A hold made for a client records its key, and a client can have at
  *   most {@link MAX_LIVE_HOLDS_PER_CLIENT} live holds.
@@ -141,51 +130,6 @@ export function createDatabaseAvailabilityService(
         request.date === local.date ? local.minutes + SAME_DAY_LEAD_MINUTES : 0,
       latest: LAST_MINUTE - location.seatingMinutes,
     };
-  }
-
-  /** Tables at the location big enough for the party. */
-  function fitsParty(request: AvailabilityRequest) {
-    return and(
-      eq(diningTables.locationId, request.locationId),
-      gte(diningTables.seats, request.partySize),
-    );
-  }
-
-  /**
-   * Bookings on the enclosing query's table that overlap a seating from
-   * `start` that day. `start` is a column or an `HH:mm` value; `ignoreId`
-   * is a booking to leave out, such as the one being moved.
-   */
-  function overlappingBookings(
-    request: AvailabilityRequest,
-    start: SQL | typeof serviceTimes.startTime,
-    seatingMinutes: number,
-    current: Date,
-    ignoreId?: string,
-  ) {
-    return db
-      .select({ id: bookings.id })
-      .from(bookings)
-      .where(
-        and(
-          eq(bookings.tableId, diningTables.id),
-          eq(bookings.serviceDate, request.date),
-          ignoreId ? ne(bookings.id, ignoreId) : undefined,
-          // Half-open intervals: a seating may start when the last one ends.
-          lt(
-            bookings.startTime,
-            sql`${start} + make_interval(mins => ${seatingMinutes})`,
-          ),
-          gt(bookings.endTime, start),
-          or(
-            eq(bookings.status, "confirmed"),
-            and(
-              eq(bookings.status, "held"),
-              gt(bookings.holdExpiresAt, current),
-            ),
-          ),
-        ),
-      );
   }
 
   /** Matches service times offered on the request's weekday. */
@@ -238,6 +182,7 @@ export function createDatabaseAvailabilityService(
                   fitsParty(request),
                   notExists(
                     overlappingBookings(
+                      db,
                       request,
                       serviceTimes.startTime,
                       seatingMinutes,
@@ -290,6 +235,7 @@ export function createDatabaseAvailabilityService(
           ),
           notExists(
             overlappingBookings(
+              db,
               request,
               sql`${request.time}::time`,
               seatingMinutes,
@@ -306,30 +252,6 @@ export function createDatabaseAvailabilityService(
       tables: tables.map((table) => table.id),
       endTime: minutesToTime(start + seatingMinutes),
     };
-  }
-
-  /**
-   * Runs `write` for each table in turn until one succeeds. The list of
-   * free tables can be stale by the time we write: another guest may take
-   * one in between. BOOKINGS_NO_OVERLAP makes the database the referee, so
-   * a lost race fails the write and we try the next table. Each attempt is
-   * a savepoint, so losing one doesn't abort the transaction.
-   *
-   * @throws {SlotUnavailableError} if every table was taken.
-   */
-  async function onFirstFreeTable<T>(
-    tx: Transaction,
-    tableIds: string[],
-    write: (attempt: Transaction, tableId: string) => Promise<T>,
-  ): Promise<T> {
-    for (const tableId of tableIds) {
-      try {
-        return await tx.transaction((attempt) => write(attempt, tableId));
-      } catch (error) {
-        if (!isOverlapConflict(error)) throw error;
-      }
-    }
-    throw new SlotUnavailableError("That time is no longer available.");
   }
 
   async function holdTable(
@@ -393,34 +315,6 @@ export function createDatabaseAvailabilityService(
     if (live >= MAX_LIVE_HOLDS_PER_CLIENT) {
       throw new HoldLimitError(TOO_MANY_LIVE_HOLDS_MESSAGE);
     }
-  }
-
-  /**
-   * Deletes expired holds on a table that overlap the requested seating
-   * (`request.time` to `end`). They no longer block the table for guests,
-   * but {@link BOOKINGS_NO_OVERLAP} still counts them. Safe to race:
-   * deleting twice is harmless, and the constraint still decides who gets
-   * the table.
-   */
-  async function clearExpiredHolds(
-    tx: Transaction,
-    tableId: string,
-    request: HoldRequest,
-    end: string,
-    current: Date,
-  ) {
-    await tx
-      .delete(bookings)
-      .where(
-        and(
-          eq(bookings.tableId, tableId),
-          eq(bookings.serviceDate, request.date),
-          eq(bookings.status, "held"),
-          lte(bookings.holdExpiresAt, current),
-          lt(bookings.startTime, end),
-          gt(bookings.endTime, request.time),
-        ),
-      );
   }
 
   async function releaseHold(holdId: string): Promise<void> {
@@ -515,6 +409,7 @@ export function createDatabaseAvailabilityService(
         time: bookings.startTime,
         partySize: bookings.partySize,
         guestName: bookings.guestName,
+        arrival: bookings.arrival,
         timezone: locations.timezone,
       })
       .from(bookings)
@@ -529,7 +424,9 @@ export function createDatabaseAvailabilityService(
     if (!row) throw new BookingNotFoundError(BOOKING_NOT_FOUND_MESSAGE);
 
     const local = zonedNow(now(), row.timezone);
+    // Started by the clock, or early: a host has seated the party.
     const started =
+      row.arrival !== null ||
       row.date < local.date ||
       (row.date === local.date && minutesOfDay(row.time) <= local.minutes);
     const booking: ManagedBooking = {
@@ -599,7 +496,14 @@ export function createDatabaseAvailabilityService(
             endTime,
             partySize: request.partySize,
           })
-          .where(and(eq(bookings.id, id), eq(bookings.status, "confirmed")))
+          .where(
+            and(
+              eq(bookings.id, id),
+              eq(bookings.status, "confirmed"),
+              // A host may have seated them since it was looked up.
+              isNull(bookings.arrival),
+            ),
+          )
           .returning({ id: bookings.id });
         // Cancelled in the meantime, e.g. from another tab.
         if (!row) throw new BookingClosedError(BOOKING_CANCELLED_MESSAGE);
@@ -614,7 +518,14 @@ export function createDatabaseAvailabilityService(
     const [row] = await db
       .update(bookings)
       .set({ status: "cancelled", cancelledAt: now() })
-      .where(and(eq(bookings.id, id), eq(bookings.status, "confirmed")))
+      .where(
+        and(
+          eq(bookings.id, id),
+          eq(bookings.status, "confirmed"),
+          // A host may have seated them since it was looked up.
+          isNull(bookings.arrival),
+        ),
+      )
       .returning({ id: bookings.id });
     if (!row) throw new BookingClosedError(BOOKING_CANCELLED_MESSAGE);
     return { ...booking, status: "cancelled", canChange: false };
@@ -650,15 +561,4 @@ function toTableHold(
   };
 }
 
-/**
- * Whether a query failed on {@link BOOKINGS_NO_OVERLAP}: another request
- * took the table first.
- */
-export function isOverlapConflict(error: unknown): boolean {
-  return violates(error, EXCLUSION_VIOLATION, BOOKINGS_NO_OVERLAP);
-}
-
-/** Whether a query failed because a new booking reference was already taken. */
-export function isReferenceTaken(error: unknown): boolean {
-  return violates(error, UNIQUE_VIOLATION, BOOKINGS_REFERENCE_UNIQUE);
-}
+export { isOverlapConflict, isReferenceTaken };

@@ -1,10 +1,14 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { DaySheet as DaySheetData } from "@/lib/host";
 import type { DayBooking } from "@/lib/types";
 
 import { DaySheet } from "./day-sheet";
+
+// The arrival buttons import the Server Actions module; its server-only
+// imports aren't needed to render them.
+vi.mock("./actions", () => ({ markArrivalAction: vi.fn() }));
 
 function booking(overrides: Partial<DayBooking>): DayBooking {
   return {
@@ -18,6 +22,8 @@ function booking(overrides: Partial<DayBooking>): DayBooking {
     guestName: "Alex Doe",
     guestPhone: "416 555 0199",
     notes: "",
+    arrival: null,
+    source: "online",
     ...overrides,
   };
 }
@@ -27,6 +33,7 @@ function sheet(overrides: Partial<DaySheetData> = {}): DaySheetData {
     locationId: "riverside",
     date: "2026-12-09",
     today: "2026-12-09",
+    now: "18:30",
     bookings: [],
     ...overrides,
   };
@@ -122,5 +129,139 @@ describe("DaySheet", () => {
     );
 
     expect(screen.getByText("1 booking · 1 guest")).toBeInTheDocument();
+  });
+});
+
+describe("DaySheet arrivals", () => {
+  const rowOf = (name: string) =>
+    screen.getByRole("row", { name: new RegExp(name) });
+
+  it("shows whether each guest has been seated or was a no-show", () => {
+    render(
+      <DaySheet
+        sheet={sheet({
+          bookings: [
+            booking({ guestName: "Waiting" }),
+            booking({ guestName: "Here", arrival: "seated" }),
+            booking({ guestName: "Absent", arrival: "no_show" }),
+          ],
+        })}
+      />,
+    );
+
+    expect(within(rowOf("Waiting")).getByText("Confirmed")).toBeInTheDocument();
+    expect(within(rowOf("Here")).getByText("Seated")).toBeInTheDocument();
+    expect(within(rowOf("Absent")).getByText("No-show")).toBeInTheDocument();
+  });
+
+  it("tags walk-ins", () => {
+    render(
+      <DaySheet
+        sheet={sheet({
+          bookings: [
+            booking({
+              guestName: "Pat",
+              source: "walk_in",
+              arrival: "seated",
+            }),
+            booking({ guestName: "Online" }),
+          ],
+        })}
+      />,
+    );
+
+    expect(within(rowOf("Pat")).getByText("Walk-in")).toBeInTheDocument();
+    expect(
+      within(rowOf("Online")).queryByText("Walk-in"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers a no-show only once the booking's time has passed", () => {
+    render(
+      <DaySheet
+        sheet={sheet({
+          now: "18:30",
+          bookings: [
+            booking({ guestName: "Early", time: "18:00" }),
+            booking({ guestName: "Later", time: "19:00" }),
+          ],
+        })}
+      />,
+    );
+
+    const early = within(rowOf("Early"));
+    expect(early.getByRole("button", { name: "Seat Early" })).toBeVisible();
+    expect(early.getByRole("button", { name: "No-show Early" })).toBeVisible();
+    const later = within(rowOf("Later"));
+    expect(later.getByRole("button", { name: "Seat Later" })).toBeVisible();
+    expect(
+      later.queryByRole("button", { name: /No-show/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers to undo a mark, and to remove a walk-in", () => {
+    render(
+      <DaySheet
+        sheet={sheet({
+          bookings: [
+            booking({ guestName: "Here", arrival: "seated" }),
+            booking({
+              guestName: "Dropped in",
+              arrival: "seated",
+              source: "walk_in",
+            }),
+          ],
+        })}
+      />,
+    );
+
+    expect(
+      within(rowOf("Here")).getByRole("button", { name: "Undo Here" }),
+    ).toBeVisible();
+    expect(
+      within(rowOf("Dropped in")).getByRole("button", {
+        name: "Remove Dropped in",
+      }),
+    ).toBeVisible();
+  });
+
+  it("only lets hosts mark today's bookings that aren't cancelled", () => {
+    const { unmount } = render(
+      <DaySheet
+        sheet={sheet({
+          bookings: [booking({ guestName: "Gone", status: "cancelled" })],
+        })}
+      />,
+    );
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <DaySheet
+        sheet={sheet({ date: "2026-12-10", bookings: [booking({})] })}
+      />,
+    );
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("counts seated guests and no-shows, leaving no-shows' guests out", () => {
+    render(
+      <DaySheet
+        sheet={sheet({
+          bookings: [
+            booking({ partySize: 2 }),
+            booking({ partySize: 3, arrival: "seated" }),
+            booking({ partySize: 4, arrival: "no_show" }),
+            booking({ partySize: 5, status: "cancelled" }),
+          ],
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "3 bookings · 5 guests · 1 seated · 1 no-show · 1 cancelled",
+      ),
+    ).toBeInTheDocument();
   });
 });

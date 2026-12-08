@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { TOO_LATE_FOR_WALK_IN_MESSAGE } from "@/lib/host/rules";
+
 import { asOwnClient } from "./helpers";
 
 test.beforeEach(asOwnClient);
@@ -96,5 +98,46 @@ test.describe("staff sign-in", () => {
 
     await page.goto("/host");
     await expect(page).toHaveURL(/\/sign-in$/);
+  });
+
+  test("hosts seat a walk-in and remove it again", async ({
+    page,
+  }, testInfo) => {
+    needsAccount();
+    // Each browser project runs this against the same database at once,
+    // and a retry mustn't find the walk-in a failed attempt left behind.
+    const name = `E2E ${testInfo.project.name} ${testInfo.retry}`;
+    await page.goto("/sign-in");
+    await signIn(page, account.email, account.password);
+    await expect(page).toHaveURL(/\/host$/);
+
+    // Old Town, so the other test still finds Downtown empty. The form is
+    // server-rendered, so what's typed before hydration is kept.
+    await page.goto("/host?location=old-town");
+    const main = page.getByRole("main");
+    const walkIns = main.getByRole("region", { name: "Seat a walk-in" });
+    await walkIns.getByLabel(/Name/).fill(name);
+    await walkIns.getByRole("button", { name: "Seat walk-in" }).click();
+
+    const outcome = walkIns.getByRole("status").or(walkIns.getByRole("alert"));
+    await expect(outcome).toBeVisible();
+    test.skip(
+      (await outcome.textContent()) === TOO_LATE_FOR_WALK_IN_MESSAGE,
+      "Too close to midnight at the location to seat a walk-in.",
+    );
+    await expect(outcome).toHaveText(/^Seated at T\d+ until /);
+
+    const removeButton = { name: `Remove ${name}` };
+    const remove = main.getByRole("button", removeButton);
+    await expect(remove).toHaveCount(1);
+    // `has` is matched inside each row, so it can't start from `main`.
+    const row = main
+      .getByRole("row")
+      .filter({ has: page.getByRole("button", removeButton) });
+    await expect(row.getByText("Seated", { exact: true })).toBeVisible();
+    await expect(row.getByText("Walk-in", { exact: true })).toBeVisible();
+
+    await remove.click();
+    await expect(remove).toHaveCount(0);
   });
 });

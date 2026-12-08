@@ -1,10 +1,42 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
 
-import { zonedNow } from "@/lib/booking";
+import {
+  GUEST_NAME_MAX,
+  PARTY_SIZE_MAX,
+  PARTY_SIZE_MIN,
+  SlotUnavailableError,
+  generateReference,
+  minutesOfDay,
+  minutesToTime,
+  zonedNow,
+} from "@/lib/booking";
+import {
+  BOOKING_CHANGED_MESSAGE,
+  HostActionError,
+  NOT_DUE_MESSAGE,
+  NOT_TODAY_MESSAGE,
+  TABLE_GIVEN_AWAY_MESSAGE,
+  TOO_LATE_FOR_WALK_IN_MESSAGE,
+  WALK_IN_DEFAULT_NAME,
+  WALK_IN_MIN_MINUTES,
+  noTableMessage,
+  type ArrivalMark,
+} from "@/lib/host/rules";
 import type { DayBooking, LocationId } from "@/lib/types";
 
 import type { Database } from "./client";
 import { bookings, diningTables, locations } from "./schema";
+import {
+  LAST_MINUTE,
+  REFERENCE_ATTEMPTS,
+  clearExpiredHolds,
+  fitsParty,
+  isOverlapConflict,
+  isReferenceTaken,
+  lockTable,
+  onFirstFreeTable,
+  overlappingBookings,
+} from "./seating";
 
 /*
  * Queries behind the host dashboard. They return guests' contact details,
@@ -25,6 +57,8 @@ export async function listDayBookings(
       id: bookings.id,
       reference: bookings.reference,
       status: bookings.status,
+      arrival: bookings.arrival,
+      source: bookings.source,
       time: bookings.startTime,
       endTime: bookings.endTime,
       partySize: bookings.partySize,
@@ -50,6 +84,8 @@ export async function listDayBookings(
     // cancelled one keeps those it had when it was confirmed.
     reference: row.reference ?? "",
     status: row.status === "cancelled" ? "cancelled" : "confirmed",
+    arrival: row.arrival,
+    source: row.source,
     time: row.time.slice(0, 5),
     endTime: row.endTime.slice(0, 5),
     partySize: row.partySize,
@@ -70,10 +106,237 @@ export async function localToday(
   locationId: LocationId,
   now: Date = new Date(),
 ): Promise<string> {
+  return (await localClock(db, locationId, now)).date;
+}
+
+/**
+ * The date (`YYYY-MM-DD`) and time (`HH:mm`) at a location now, in its
+ * own timezone.
+ *
+ * @throws if the location doesn't exist.
+ */
+export async function localClock(
+  db: Database,
+  locationId: LocationId,
+  now: Date = new Date(),
+): Promise<{ date: string; time: string }> {
   const [location] = await db
     .select({ timezone: locations.timezone })
     .from(locations)
     .where(eq(locations.id, locationId));
   if (!location) throw new Error(`Unknown location "${locationId}".`);
-  return zonedNow(now, location.timezone).date;
+  const local = zonedNow(now, location.timezone);
+  return { date: local.date, time: minutesToTime(local.minutes) };
+}
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Marks today's confirmed booking as seated or a no-show, or undoes the
+ * mark (`null`). Undoing a walk-in removes it, since it was never booked.
+ *
+ * - Only today's bookings, in the location's timezone, can be marked.
+ * - A no-show only once the booking's time has passed. A no-show frees its
+ *   table (`bookings_no_overlap`), so undoing one fails if the table has
+ *   been given to someone else since.
+ * - The update only applies if the booking is still as the host saw it,
+ *   so two hosts marking at once can't overwrite each other.
+ *
+ * @throws {HostActionError} saying why, if it can't be done.
+ */
+export async function markArrival(
+  db: Database,
+  {
+    bookingId,
+    arrival,
+    now = new Date(),
+  }: { bookingId: string; arrival: ArrivalMark; now?: Date },
+): Promise<void> {
+  if (!UUID_PATTERN.test(bookingId)) {
+    throw new HostActionError(BOOKING_CHANGED_MESSAGE);
+  }
+  const [row] = await db
+    .select({
+      status: bookings.status,
+      arrival: bookings.arrival,
+      tableId: bookings.tableId,
+      source: bookings.source,
+      date: bookings.serviceDate,
+      time: bookings.startTime,
+      timezone: locations.timezone,
+    })
+    .from(bookings)
+    .innerJoin(locations, eq(locations.id, bookings.locationId))
+    .where(eq(bookings.id, bookingId));
+  if (!row || row.status !== "confirmed") {
+    throw new HostActionError(BOOKING_CHANGED_MESSAGE);
+  }
+
+  const local = zonedNow(now, row.timezone);
+  if (row.date !== local.date) throw new HostActionError(NOT_TODAY_MESSAGE);
+  if (arrival === null ? row.arrival === null : row.arrival !== null) {
+    throw new HostActionError(BOOKING_CHANGED_MESSAGE);
+  }
+  if (arrival === "no_show" && minutesOfDay(row.time) > local.minutes) {
+    throw new HostActionError(NOT_DUE_MESSAGE);
+  }
+
+  const removeWalkIn = arrival === null && row.source === "walk_in";
+  // Undoing a no-show puts the booking back in `bookings_no_overlap`.
+  const rejoinsTable = row.arrival === "no_show";
+  try {
+    const updated = await db.transaction(async (tx) => {
+      if (rejoinsTable) await lockTable(tx, row.tableId);
+      return tx
+        .update(bookings)
+        .set(
+          removeWalkIn
+            ? {
+                status: "cancelled",
+                cancelledAt: now,
+                arrival: null,
+                arrivalMarkedAt: null,
+              }
+            : { arrival, arrivalMarkedAt: arrival ? now : null },
+        )
+        .where(
+          and(
+            eq(bookings.id, bookingId),
+            eq(bookings.status, "confirmed"),
+            row.arrival === null
+              ? isNull(bookings.arrival)
+              : eq(bookings.arrival, row.arrival),
+          ),
+        )
+        .returning({ id: bookings.id });
+    });
+    if (updated.length === 0) {
+      throw new HostActionError(BOOKING_CHANGED_MESSAGE);
+    }
+  } catch (error) {
+    if (isOverlapConflict(error)) {
+      throw new HostActionError(TABLE_GIVEN_AWAY_MESSAGE);
+    }
+    throw error;
+  }
+}
+
+/** A walk-in a host has just seated. */
+export type SeatedWalkIn = { id: string; table: string; endTime: string };
+
+/**
+ * Seats a party that walked in, at the smallest free table that fits,
+ * from now until the end of a normal seating (or until midnight, if that
+ * comes first). It's recorded as a confirmed, seated booking from the
+ * `walk_in` source, so it blocks its table like any other and the same
+ * constraint referees a race with an online booking.
+ *
+ * @throws {HostActionError} if the details are invalid, it's too late in
+ *   the day, or no table is free.
+ */
+export async function addWalkIn(
+  db: Database,
+  {
+    locationId,
+    partySize,
+    guestName,
+    now = new Date(),
+  }: {
+    locationId: LocationId;
+    partySize: number;
+    guestName: string;
+    now?: Date;
+  },
+): Promise<SeatedWalkIn> {
+  if (
+    !Number.isInteger(partySize) ||
+    partySize < PARTY_SIZE_MIN ||
+    partySize > PARTY_SIZE_MAX
+  ) {
+    throw new HostActionError(
+      `Party size must be ${PARTY_SIZE_MIN}–${PARTY_SIZE_MAX}.`,
+    );
+  }
+  const name = guestName.trim() || WALK_IN_DEFAULT_NAME;
+  if (name.length > GUEST_NAME_MAX) {
+    throw new HostActionError(
+      `Use ${GUEST_NAME_MAX} characters or fewer for the name.`,
+    );
+  }
+
+  const [location] = await db
+    .select({
+      timezone: locations.timezone,
+      seatingMinutes: locations.seatingMinutes,
+    })
+    .from(locations)
+    .where(eq(locations.id, locationId));
+  if (!location) throw new Error(`Unknown location "${locationId}".`);
+
+  const local = zonedNow(now, location.timezone);
+  const start = local.minutes;
+  const end = Math.min(start + location.seatingMinutes, LAST_MINUTE);
+  if (end - start < WALK_IN_MIN_MINUTES) {
+    throw new HostActionError(TOO_LATE_FOR_WALK_IN_MESSAGE);
+  }
+  const seating = { date: local.date, time: minutesToTime(start) };
+  const endTime = minutesToTime(end);
+
+  const tables = await db
+    .select({ id: diningTables.id, label: diningTables.label })
+    .from(diningTables)
+    .where(
+      and(
+        fitsParty({ locationId, partySize }),
+        notExists(
+          overlappingBookings(
+            db,
+            seating,
+            sql`${seating.time}::time`,
+            end - start,
+            now,
+          ),
+        ),
+      ),
+    )
+    .orderBy(asc(diningTables.seats), asc(diningTables.label));
+  const labels = new Map(tables.map((table) => [table.id, table.label]));
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const row = await db.transaction((tx) =>
+        onFirstFreeTable(tx, [...labels.keys()], async (write, tableId) => {
+          await clearExpiredHolds(write, tableId, seating, endTime, now);
+          const [inserted] = await write
+            .insert(bookings)
+            .values({
+              locationId,
+              tableId,
+              serviceDate: seating.date,
+              startTime: seating.time,
+              endTime,
+              partySize,
+              status: "confirmed",
+              source: "walk_in",
+              arrival: "seated",
+              arrivalMarkedAt: now,
+              reference: generateReference(),
+              guestName: name,
+              confirmedAt: now,
+            })
+            .returning({ id: bookings.id, tableId: bookings.tableId });
+          return inserted;
+        }),
+      );
+      return { id: row.id, table: labels.get(row.tableId) ?? "", endTime };
+    } catch (error) {
+      if (error instanceof SlotUnavailableError) {
+        throw new HostActionError(noTableMessage(partySize));
+      }
+      if (!isReferenceTaken(error) || attempt >= REFERENCE_ATTEMPTS) {
+        throw error;
+      }
+    }
+  }
 }
