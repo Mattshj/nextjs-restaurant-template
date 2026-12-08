@@ -4,7 +4,7 @@
 
 Website and booking platform for **Hearthwick**, a fictional multi-location restaurant group: a concept project by MapleCatch Solutions. It is a portfolio piece, so code quality, tests and git history are part of the deliverable.
 
-The long-term goal is real engineering depth: a booking engine that handles many concurrent users, a host dashboard, CRM and analytics. See [docs/architecture/c4.md](docs/architecture/c4.md) for the target architecture. Today the project has the foundation, the homepage UI and online booking: guests find a time, hold a table, give their details and get a booking reference, then change or cancel the booking at `/manage-booking` with that reference and their email, through Server Actions backed by PostgreSQL.
+The long-term goal is real engineering depth: a booking engine that handles many concurrent users, a host dashboard, CRM and analytics. See [docs/architecture/c4.md](docs/architecture/c4.md) for the target architecture. Today the project has the foundation, the homepage UI and online booking: guests find a time, hold a table, give their details and get a booking reference, then change or cancel the booking at `/manage-booking` with that reference and their email, through Server Actions backed by PostgreSQL. Staff sign in at `/sign-in` to the host dashboard at `/host`, which lists a location's bookings for a day.
 
 ## Stack and commands
 
@@ -42,7 +42,8 @@ lib/                 Utilities (cn), shared types and static content
 lib/mock/            In-memory availability service for unit tests and demos without a database
 lib/availability.ts  The one place that picks the availability service (server-only)
 lib/auth/            Staff auth: Better Auth factory (config.ts), data access layer (index.ts), staff accounts
-lib/db/              Drizzle schema, client, seed data and the database availability service
+lib/host/            Host dashboard: URL helpers (day.ts) and the staff-only day sheet (index.ts)
+lib/db/              Drizzle schema, client, seed data, the database availability service and host queries
 drizzle/             Generated SQL migrations (never edited by hand)
 scripts/             Database scripts run with tsx (migrate, seed)
 tests/integration/   Integration test setup; the test database must end in "_test"
@@ -108,5 +109,5 @@ The approved homepage design is [docs/design-reference/homepage-design-reference
 - State that belongs in the URL (e.g. the booking location, `?location=`) is read with `useSearchParams` inside `<Suspense>`, so the rest of the page stays prerendered.
 - Tests are colocated as `*.test.ts(x)` and query by role, label or text.
 - Database rules live in the schema as constraints (checks, composite foreign keys), not only in application code, and each one has an integration test. Schema changes go through `pnpm db:generate`; never edit generated files in `drizzle/`. What the schema builder can't express (e.g. the `bookings_no_overlap` exclusion constraint) goes in a migration created with `pnpm db:generate --custom --name <change>`, documented next to the table in `lib/db/schema.ts`.
-- Staff pages and actions: Better Auth is a library here, not an HTTP API (no `/api/auth` route). Sign-in and sign-out are Server Actions in `features/staff/actions.ts`. Every staff page reads the session through `requireStaff()` / `getCurrentStaff()` (`lib/auth/index.ts`) inside `<Suspense>`, and every staff Server Action calls `requireStaff()` itself; `proxy.ts` only redirects visitors without a session cookie and is never the only check. Accounts are created with `pnpm staff:create`; there is no public sign-up.
+- Staff pages and actions: Better Auth is a library here, not an HTTP API (no `/api/auth` route). Sign-in and sign-out are Server Actions in `features/staff/actions.ts`. Every staff page reads the session through `requireStaff()` / `getCurrentStaff()` (`lib/auth/index.ts`) inside `<Suspense>`, and every staff Server Action and staff data function (e.g. `getDaySheet` in `lib/host`) calls `requireStaff()` itself; `proxy.ts` only redirects visitors without a session cookie and is never the only check. Accounts are created with `pnpm staff:create`; there is no public sign-up.
 - SEO: every route exports `metadata` (title, description, canonical); add new public routes to `app/sitemap.ts` (staff pages are `noindex` and left out). Absolute URLs come from `SITE_URL` via `lib/seo.ts`. Structured data never contains placeholder content such as `[ADDRESS]`: omit the field until real data exists.
