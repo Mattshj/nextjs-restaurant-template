@@ -27,7 +27,7 @@ import type { HoldRequest, LocationId } from "@/lib/types";
 import { connectTestDb, truncateAll } from "@/tests/integration/db";
 
 import { createDatabaseBookingService } from "./bookings";
-import { bookings, diningTables, locations } from "./schema";
+import { bookings, diningTables, emailOutbox, locations } from "./schema";
 import { seed } from "./seed";
 
 const { db, close } = connectTestDb();
@@ -430,6 +430,39 @@ describe("confirmBooking", () => {
     });
   });
 
+  it("queues the confirmation email with the booking", async () => {
+    const hold = await service.holdTable(largeParty);
+    const booking = await service.confirmBooking(hold.id, guest);
+
+    expect(await db.select().from(emailOutbox)).toEqual([
+      expect.objectContaining({
+        kind: "booking_confirmed",
+        bookingId: hold.id,
+        recipient: "alex@example.com",
+        status: "pending",
+        attempts: 0,
+        details: {
+          reference: booking.reference,
+          guestName: "Alex Doe",
+          locationId: "old-town",
+          date: FRIDAY,
+          time: "19:00",
+          partySize: 10,
+        },
+      }),
+    ]);
+  });
+
+  it("queues no email when the hold can't be confirmed", async () => {
+    const hold = await service.holdTable(largeParty);
+    const later = serviceAt(new Date(NOON.getTime() + 11 * 60_000));
+
+    await expect(later.confirmBooking(hold.id, guest)).rejects.toThrow(
+      HoldExpiredError,
+    );
+    expect(await db.$count(emailOutbox)).toBe(0);
+  });
+
   it("keeps the table taken after the hold would have expired", async () => {
     const hold = await service.holdTable(largeParty);
     await service.confirmBooking(hold.id, guest);
@@ -619,6 +652,61 @@ describe("managing a booking", () => {
           partySize: 10,
         }),
       ).rejects.toThrow(BookingRequestError);
+    });
+  });
+
+  describe("emails", () => {
+    const sentEmails = () =>
+      db
+        .select({
+          kind: emailOutbox.kind,
+          recipient: emailOutbox.recipient,
+          details: emailOutbox.details,
+        })
+        .from(emailOutbox)
+        .orderBy(emailOutbox.createdAt);
+
+    it("tells the guest the new details when a booking changes", async () => {
+      const { lookup } = await book(largeParty);
+      await service.changeBooking(lookup, {
+        date: FRIDAY,
+        time: "21:00",
+        partySize: 9,
+      });
+
+      const [, changed] = await sentEmails();
+      expect(changed).toEqual({
+        kind: "booking_changed",
+        // As the guest gave it, whatever case they look it up in.
+        recipient: guest.email,
+        details: expect.objectContaining({ time: "21:00", partySize: 9 }),
+      });
+    });
+
+    it("confirms a cancellation", async () => {
+      const { lookup } = await book(largeParty);
+      await service.cancelBooking(lookup);
+
+      const [, cancelled] = await sentEmails();
+      expect(cancelled).toEqual({
+        kind: "booking_cancelled",
+        recipient: guest.email,
+        details: expect.objectContaining({ time: "19:00", partySize: 10 }),
+      });
+    });
+
+    it("queues nothing for a change that fails", async () => {
+      const { lookup } = await book(largeParty);
+      await service.cancelBooking(lookup);
+      const queued = await db.$count(emailOutbox);
+
+      await expect(
+        service.changeBooking(lookup, { ...largeParty, time: "21:00" }),
+      ).rejects.toThrow(BookingClosedError);
+      await expect(service.cancelBooking(lookup)).rejects.toThrow(
+        BookingClosedError,
+      );
+      expect(await db.$count(emailOutbox)).toBe(queued);
     });
   });
 

@@ -4,7 +4,7 @@
 
 Website and booking platform for **Hearthwick**, a fictional multi-location restaurant group: a concept project by MapleCatch Solutions. It is a portfolio piece, so code quality, tests and git history are part of the deliverable.
 
-The long-term goal is real engineering depth: a booking engine that handles many concurrent users, a host dashboard, CRM and analytics. See [docs/architecture/c4.md](docs/architecture/c4.md) for the target architecture. Today the project has the foundation, the homepage UI and online booking: guests find a time, hold a table, give their details and get a booking reference, then change or cancel the booking at `/manage-booking` with that reference and their email, through Server Actions backed by PostgreSQL. Staff sign in at `/sign-in` to the host dashboard at `/host`, which lists a location's bookings for a day; on today's sheet, hosts mark guests seated or no-shows and seat walk-ins.
+The long-term goal is real engineering depth: a booking engine that handles many concurrent users, a host dashboard, CRM and analytics. See [docs/architecture/c4.md](docs/architecture/c4.md) for the target architecture. Today the project has the foundation, the homepage UI and online booking: guests find a time, hold a table, give their details and get a booking reference, then change or cancel the booking at `/manage-booking` with that reference and their email, through Server Actions backed by PostgreSQL, and are emailed each time (a background worker sends them from an outbox). Staff sign in at `/sign-in` to the host dashboard at `/host`, which lists a location's bookings for a day; on today's sheet, hosts mark guests seated or no-shows and seat walk-ins.
 
 ## Stack and commands
 
@@ -26,6 +26,7 @@ The long-term goal is real engineering depth: a booking engine that handles many
 | DB migrations     | `pnpm db:generate --name <change>`, `pnpm db:migrate`      |
 | Seed data         | `pnpm db:seed`                                             |
 | Staff account     | `STAFF_PASSWORD=… pnpm staff:create --name --email --role` |
+| Background worker | `pnpm worker` (`--once` to send what's due and exit)       |
 | E2E tests         | `pnpm build && pnpm test:e2e`                              |
 | Build             | `pnpm build`                                               |
 
@@ -41,11 +42,12 @@ features/<feature>/  Feature compositions, e.g. features/booking, features/manag
 lib/                 Utilities (cn), shared types and static content
 lib/mock/            In-memory booking service for unit tests and demos without a database
 lib/services.ts      The one place that picks the booking service and rate limiters (server-only)
+lib/email/           Guest emails: content (booking-emails.ts) and the Mailer interface (mailer.ts)
 lib/auth/            Staff auth: Better Auth factory (config.ts), data access layer (index.ts), staff accounts
 lib/host/            Host dashboard: URL helpers (day.ts), rules and messages (rules.ts), staff-only data access (index.ts)
-lib/db/              Drizzle schema, client, seed data, the database booking service, host queries, shared seating helpers (seating.ts)
+lib/db/              Drizzle schema, client, seed data, the database booking service, host queries, shared seating helpers (seating.ts), email outbox (outbox.ts)
 drizzle/             Generated SQL migrations (never edited by hand)
-scripts/             Database scripts run with tsx (migrate, seed)
+scripts/             Scripts run with tsx: database (migrate, seed), staff accounts, the background worker
 tests/integration/   Integration test setup; the test database must end in "_test"
 e2e/                 Playwright tests
 docs/                Architecture (C4) and the approved design reference
@@ -110,4 +112,5 @@ The approved homepage design is [docs/design-reference/homepage-design-reference
 - Tests are colocated as `*.test.ts(x)` and query by role, label or text.
 - Database rules live in the schema as constraints (checks, composite foreign keys), not only in application code, and each one has an integration test. Schema changes go through `pnpm db:generate`; never edit generated files in `drizzle/`. What the schema builder can't express (e.g. the `bookings_no_overlap` exclusion constraint) goes in a migration created with `pnpm db:generate --custom --name <change>`, documented next to the table in `lib/db/schema.ts`. Prefer a new enum type over adding a value to an existing one: PostgreSQL can't use a value added by `ALTER TYPE … ADD VALUE` in the same transaction, and the migrator runs all pending migrations in one.
 - Staff pages and actions: Better Auth is a library here, not an HTTP API (no `/api/auth` route). Sign-in and sign-out are Server Actions in `features/staff/actions.ts`. Every staff page reads the session through `requireStaff()` / `getCurrentStaff()` (`lib/auth/index.ts`) inside `<Suspense>`, and every staff Server Action and staff data function (e.g. `getDaySheet`, `setArrival`, `seatWalkIn` in `lib/host`) calls `requireStaff()` itself; `proxy.ts` only redirects visitors without a session cookie and is never the only check. Accounts are created with `pnpm staff:create`; there is no public sign-up.
+- Guest emails go through the outbox (`lib/db/outbox.ts`): queue one with `enqueueBookingEmail(tx, …)` inside the same transaction as the booking change it reports, never by calling a mailer from a request. The worker (`scripts/worker.mts`) sends them at least once, with the outbox row's id as the idempotency key. Email content is plain text from `lib/email/booking-emails.ts`, and the same no-invented-content rule applies.
 - SEO: every route exports `metadata` (title, description, canonical); add new public routes to `app/sitemap.ts` (staff pages are `noindex` and left out). Absolute URLs come from `SITE_URL` via `lib/seo.ts`. Structured data never contains placeholder content such as `[ADDRESS]`: omit the field until real data exists.

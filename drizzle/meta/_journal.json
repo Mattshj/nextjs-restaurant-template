@@ -71,6 +71,13 @@
       "when": 1796770661023,
       "tag": "0009_arrival_marked_by",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796771803482,
+      "tag": "0010_email_outbox",
+      "breakpoints": true
     }
   ]
 }
