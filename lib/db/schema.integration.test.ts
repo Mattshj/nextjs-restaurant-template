@@ -11,6 +11,7 @@ import {
   diningTables,
   locations,
   serviceTimes,
+  staff,
 } from "./schema";
 import { seed } from "./seed";
 
@@ -310,6 +311,39 @@ describe("schema constraints", () => {
           arrivalMarkedAt: new Date("2026-12-04T19:05:00Z"),
         }),
       ).rejects.toThrow();
+    });
+
+    it("say who marked them only while marked, and outlive the account", async () => {
+      const table = await tableAt("downtown");
+      const [member] = await db
+        .insert(staff)
+        .values({ name: "Sam Host", email: "sam.schema@example.com" })
+        .returning({ id: staff.id });
+
+      await expect(
+        db.insert(bookings).values({
+          ...bookingFor(table),
+          status: "confirmed",
+          arrivalMarkedBy: member.id,
+        }),
+      ).rejects.toThrow();
+      const [marked] = await db
+        .insert(bookings)
+        .values({
+          ...bookingFor(table),
+          status: "confirmed",
+          arrival: "seated",
+          arrivalMarkedAt: new Date("2026-12-04T19:05:00Z"),
+          arrivalMarkedBy: member.id,
+        })
+        .returning({ id: bookings.id });
+
+      await db.delete(staff).where(eq(staff.id, member.id));
+      const [row] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.id, marked.id));
+      expect(row).toMatchObject({ arrival: "seated", arrivalMarkedBy: null });
     });
 
     it("default bookings to the online source", async () => {

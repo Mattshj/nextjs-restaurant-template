@@ -23,6 +23,7 @@ function booking(overrides: Partial<DayBooking>): DayBooking {
     guestPhone: "416 555 0199",
     notes: "",
     arrival: null,
+    markedBy: null,
     source: "online",
     ...overrides,
   };
@@ -152,6 +153,34 @@ describe("DaySheet arrivals", () => {
     expect(within(rowOf("Waiting")).getByText("Confirmed")).toBeInTheDocument();
     expect(within(rowOf("Here")).getByText("Seated")).toBeInTheDocument();
     expect(within(rowOf("Absent")).getByText("No-show")).toBeInTheDocument();
+  });
+
+  it("says who marked each guest", () => {
+    render(
+      <DaySheet
+        sheet={sheet({
+          bookings: [
+            booking({
+              guestName: "Here",
+              arrival: "seated",
+              markedBy: "Sam Host",
+            }),
+            booking({ guestName: "Waiting" }),
+            booking({
+              guestName: "Orphan",
+              arrival: "no_show",
+              markedBy: null,
+            }),
+          ],
+        })}
+      />,
+    );
+
+    expect(within(rowOf("Here")).getByText("by Sam Host")).toBeInTheDocument();
+    expect(
+      within(rowOf("Waiting")).queryByText(/^by /),
+    ).not.toBeInTheDocument();
+    expect(within(rowOf("Orphan")).queryByText(/^by /)).not.toBeInTheDocument();
   });
 
   it("tags walk-ins", () => {

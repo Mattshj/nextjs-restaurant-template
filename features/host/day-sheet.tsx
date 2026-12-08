@@ -24,7 +24,7 @@ const cellClass = "px-4 py-3 align-top";
  * up, but don't count towards the totals.
  *
  * On today's sheet, hosts mark each booking seated or a no-show (once its
- * time has passed), and can undo the mark.
+ * time has passed), and can undo the mark. Each mark says who made it.
  */
 export function DaySheet({ sheet }: { sheet: DaySheetData }) {
   const { locationId, date, today, now, bookings } = sheet;
@@ -149,6 +149,11 @@ export function DaySheet({ sheet }: { sheet: DaySheetData }) {
                     <td className={cellClass}>
                       <div className="flex flex-col items-start gap-2">
                         <StatusBadge booking={booking} />
+                        {booking.arrival && booking.markedBy && (
+                          <span className="text-sm text-muted-foreground">
+                            by {booking.markedBy}
+                          </span>
+                        )}
                         {date === today && !cancelled && (
                           <ArrivalControls
                             booking={booking}

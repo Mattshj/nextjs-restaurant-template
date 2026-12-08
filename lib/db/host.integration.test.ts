@@ -21,7 +21,7 @@ import {
   localToday,
   markArrival,
 } from "./host";
-import { bookings, diningTables, locations } from "./schema";
+import { bookings, diningTables, locations, staff } from "./schema";
 import { seed } from "./seed";
 
 const { db, close } = connectTestDb();
@@ -95,9 +95,16 @@ async function rowOf(id: string) {
   return row;
 }
 
+/** The host making marks in these tests. */
+let staffId: string;
+
 beforeAll(async () => {
   await truncateAll(db);
   await seed(db);
+  [{ id: staffId }] = await db
+    .insert(staff)
+    .values({ name: "Sam Host", email: "sam@example.com" })
+    .returning({ id: staff.id });
   await db
     .update(locations)
     .set({ timezone: "America/Toronto" })
@@ -156,6 +163,7 @@ describe("listDayBookings", () => {
       guestPhone: "416 555 0199",
       notes: "Window seat",
       arrival: null,
+      markedBy: null,
       source: "online",
     });
     expect(day[0].notes).toBe("");
@@ -249,6 +257,7 @@ describe("markArrival", () => {
     const id = await addBooking("downtown", tables.T1);
 
     await markArrival(db, {
+      staffId,
       bookingId: id,
       arrival: "seated",
       now: at("18:55"),
@@ -257,14 +266,54 @@ describe("markArrival", () => {
       status: "confirmed",
       arrival: "seated",
       arrivalMarkedAt: at("18:55"),
+      arrivalMarkedBy: staffId,
     });
 
-    await markArrival(db, { bookingId: id, arrival: null, now: at("19:00") });
+    await markArrival(db, {
+      staffId,
+      bookingId: id,
+      arrival: null,
+      now: at("19:00"),
+    });
     expect(await rowOf(id)).toMatchObject({
       status: "confirmed",
       arrival: null,
       arrivalMarkedAt: null,
+      arrivalMarkedBy: null,
     });
+  });
+
+  it("shows on the day sheet who made each mark, until their account is removed", async () => {
+    const tables = await tablesAt("downtown");
+    const id = await addBooking("downtown", tables.T1);
+    const [{ id: other }] = await db
+      .insert(staff)
+      .values({
+        name: "Kim Manager",
+        email: "kim@example.com",
+        role: "manager",
+      })
+      .returning({ id: staff.id });
+
+    await markArrival(db, {
+      bookingId: id,
+      arrival: "seated",
+      staffId: other,
+      now: at("18:55"),
+    });
+    const sheet = () =>
+      listDayBookings(db, { locationId: "downtown", date: FRIDAY });
+    expect((await sheet())[0]).toMatchObject({
+      arrival: "seated",
+      markedBy: "Kim Manager",
+    });
+
+    await db.delete(staff).where(eq(staff.id, other));
+    expect((await sheet())[0]).toMatchObject({
+      arrival: "seated",
+      markedBy: null,
+    });
+    expect((await rowOf(id)).arrivalMarkedAt).toEqual(at("18:55"));
   });
 
   it("marks a no-show only once the booking's time has passed", async () => {
@@ -274,6 +323,7 @@ describe("markArrival", () => {
     expect(
       await failure(
         markArrival(db, {
+          staffId,
           bookingId: id,
           arrival: "no_show",
           now: at("18:59"),
@@ -281,6 +331,7 @@ describe("markArrival", () => {
       ),
     ).toBe(NOT_DUE_MESSAGE);
     await markArrival(db, {
+      staffId,
       bookingId: id,
       arrival: "no_show",
       now: at("19:00"),
@@ -297,6 +348,7 @@ describe("markArrival", () => {
     expect(
       await failure(
         markArrival(db, {
+          staffId,
           bookingId: id,
           arrival: "seated",
           now: thursdayNight,
@@ -327,9 +379,15 @@ describe("markArrival", () => {
       },
       { bookingId: "not-a-uuid", arrival: "seated" as const },
     ]) {
-      expect(await failure(markArrival(db, { ...attempt, now }))).toBe(
-        BOOKING_CHANGED_MESSAGE,
-      );
+      expect(
+        await failure(
+          markArrival(db, {
+            staffId,
+            ...attempt,
+            now,
+          }),
+        ),
+      ).toBe(BOOKING_CHANGED_MESSAGE);
     }
     expect((await rowOf(seated)).arrival).toBe("seated");
   });
@@ -342,12 +400,14 @@ describe("markArrival", () => {
       await addBooking("downtown", tables[label]);
     }
     await markArrival(db, {
+      staffId,
       bookingId: id,
       arrival: "no_show",
       now: at("19:15"),
     });
 
     const walkIn = await addWalkIn(db, {
+      staffId,
       locationId: "downtown",
       partySize: 2,
       guestName: "",
@@ -357,7 +417,12 @@ describe("markArrival", () => {
 
     expect(
       await failure(
-        markArrival(db, { bookingId: id, arrival: null, now: at("19:25") }),
+        markArrival(db, {
+          staffId,
+          bookingId: id,
+          arrival: null,
+          now: at("19:25"),
+        }),
       ),
     ).toBe(TABLE_GIVEN_AWAY_MESSAGE);
     expect((await rowOf(id)).arrival).toBe("no_show");
@@ -365,6 +430,7 @@ describe("markArrival", () => {
 
   it("removes a walk-in when its mark is undone", async () => {
     const walkIn = await addWalkIn(db, {
+      staffId,
       locationId: "downtown",
       partySize: 2,
       guestName: "",
@@ -372,6 +438,7 @@ describe("markArrival", () => {
     });
 
     await markArrival(db, {
+      staffId,
       bookingId: walkIn.id,
       arrival: null,
       now: at("19:02"),
@@ -382,9 +449,11 @@ describe("markArrival", () => {
       cancelledAt: at("19:02"),
       arrival: null,
       arrivalMarkedAt: null,
+      arrivalMarkedBy: null,
     });
     // Its table is free again.
     const next = await addWalkIn(db, {
+      staffId,
       locationId: "downtown",
       partySize: 2,
       guestName: "",
@@ -401,6 +470,7 @@ describe("addWalkIn", () => {
     await addBooking("downtown", tables.T5, { start: "17:30", end: "19:30" });
 
     const walkIn = await addWalkIn(db, {
+      staffId,
       locationId: "downtown",
       partySize: 3,
       guestName: "  Jo  ",
@@ -423,6 +493,7 @@ describe("addWalkIn", () => {
       source: "walk_in",
       arrival: "seated",
       arrivalMarkedAt: at("19:10"),
+      arrivalMarkedBy: staffId,
       confirmedAt: at("19:10"),
       guestName: "Jo",
       guestEmail: null,
@@ -433,6 +504,7 @@ describe("addWalkIn", () => {
 
   it("names the party Walk-in when the host doesn't ask", async () => {
     const walkIn = await addWalkIn(db, {
+      staffId,
       locationId: "downtown",
       partySize: 2,
       guestName: " ",
@@ -455,6 +527,7 @@ describe("addWalkIn", () => {
     expect(
       await failure(
         addWalkIn(db, {
+          staffId,
           locationId: "downtown",
           partySize: 7,
           guestName: "",
@@ -473,6 +546,7 @@ describe("addWalkIn", () => {
     });
 
     const walkIn = await addWalkIn(db, {
+      staffId,
       locationId: "downtown",
       partySize: 8,
       guestName: "",
@@ -485,6 +559,7 @@ describe("addWalkIn", () => {
 
   it("ends the seating by midnight, and refuses one too short to be worth it", async () => {
     const late = await addWalkIn(db, {
+      staffId,
       locationId: "downtown",
       partySize: 2,
       guestName: "",
@@ -495,6 +570,7 @@ describe("addWalkIn", () => {
     expect(
       await failure(
         addWalkIn(db, {
+          staffId,
           locationId: "downtown",
           partySize: 2,
           guestName: "",
@@ -509,6 +585,7 @@ describe("addWalkIn", () => {
       expect(
         await failure(
           addWalkIn(db, {
+            staffId,
             locationId: "downtown",
             partySize,
             guestName: "",
@@ -520,6 +597,7 @@ describe("addWalkIn", () => {
     expect(
       await failure(
         addWalkIn(db, {
+          staffId,
           locationId: "downtown",
           partySize: 2,
           guestName: "x".repeat(GUEST_NAME_MAX + 1),

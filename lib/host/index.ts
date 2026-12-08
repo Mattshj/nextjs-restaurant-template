@@ -56,8 +56,8 @@ export async function setArrival(input: {
   bookingId: string;
   arrival: ArrivalMark;
 }): Promise<void> {
-  await requireStaff();
-  await markArrival(getDb(), input);
+  const member = await requireStaff();
+  await markArrival(getDb(), { ...input, staffId: member.id });
 }
 
 /**
@@ -70,6 +70,6 @@ export async function seatWalkIn(input: {
   partySize: number;
   guestName: string;
 }): Promise<SeatedWalkIn> {
-  await requireStaff();
-  return addWalkIn(getDb(), input);
+  const member = await requireStaff();
+  return addWalkIn(getDb(), { ...input, staffId: member.id });
 }

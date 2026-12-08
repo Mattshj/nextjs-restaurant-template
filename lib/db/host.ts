@@ -25,7 +25,7 @@ import {
 import type { DayBooking, LocationId } from "@/lib/types";
 
 import type { Database } from "./client";
-import { bookings, diningTables, locations } from "./schema";
+import { bookings, diningTables, locations, staff } from "./schema";
 import {
   LAST_MINUTE,
   REFERENCE_ATTEMPTS,
@@ -59,6 +59,7 @@ export async function listDayBookings(
       status: bookings.status,
       arrival: bookings.arrival,
       source: bookings.source,
+      markedBy: staff.name,
       time: bookings.startTime,
       endTime: bookings.endTime,
       partySize: bookings.partySize,
@@ -69,6 +70,7 @@ export async function listDayBookings(
     })
     .from(bookings)
     .innerJoin(diningTables, eq(diningTables.id, bookings.tableId))
+    .leftJoin(staff, eq(staff.id, bookings.arrivalMarkedBy))
     .where(
       and(
         eq(bookings.locationId, locationId),
@@ -85,6 +87,7 @@ export async function listDayBookings(
     reference: row.reference ?? "",
     status: row.status === "cancelled" ? "cancelled" : "confirmed",
     arrival: row.arrival,
+    markedBy: row.markedBy,
     source: row.source,
     time: row.time.slice(0, 5),
     endTime: row.endTime.slice(0, 5),
@@ -150,8 +153,15 @@ export async function markArrival(
   {
     bookingId,
     arrival,
+    staffId,
     now = new Date(),
-  }: { bookingId: string; arrival: ArrivalMark; now?: Date },
+  }: {
+    bookingId: string;
+    arrival: ArrivalMark;
+    /** Who is marking it. */
+    staffId: string;
+    now?: Date;
+  },
 ): Promise<void> {
   if (!UUID_PATTERN.test(bookingId)) {
     throw new HostActionError(BOOKING_CHANGED_MESSAGE);
@@ -197,8 +207,13 @@ export async function markArrival(
                 cancelledAt: now,
                 arrival: null,
                 arrivalMarkedAt: null,
+                arrivalMarkedBy: null,
               }
-            : { arrival, arrivalMarkedAt: arrival ? now : null },
+            : {
+                arrival,
+                arrivalMarkedAt: arrival ? now : null,
+                arrivalMarkedBy: arrival ? staffId : null,
+              },
         )
         .where(
           and(
@@ -241,11 +256,14 @@ export async function addWalkIn(
     locationId,
     partySize,
     guestName,
+    staffId,
     now = new Date(),
   }: {
     locationId: LocationId;
     partySize: number;
     guestName: string;
+    /** Who is seating them. */
+    staffId: string;
     now?: Date;
   },
 ): Promise<SeatedWalkIn> {
@@ -321,6 +339,7 @@ export async function addWalkIn(
               source: "walk_in",
               arrival: "seated",
               arrivalMarkedAt: now,
+              arrivalMarkedBy: staffId,
               reference: generateReference(),
               guestName: name,
               confirmedAt: now,

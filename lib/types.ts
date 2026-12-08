@@ -112,6 +112,11 @@ export type DayBooking = {
   status: "confirmed" | "cancelled";
   /** Marked by a host during service; `null` until then. */
   arrival: "seated" | "no_show" | null;
+  /**
+   * Name of the staff member who marked the arrival (or seated the
+   * walk-in); `null` if unmarked, or if their account has been removed.
+   */
+  markedBy: string | null;
   /** `walk_in` for parties a host seated without a booking. */
   source: "online" | "walk_in";
   /** Start and end of the seating, `HH:mm`. */

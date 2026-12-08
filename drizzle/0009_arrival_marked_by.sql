@@ -1,0 +1,3 @@
+ALTER TABLE "bookings" ADD COLUMN "arrival_marked_by" uuid;--> statement-breakpoint
+ALTER TABLE "bookings" ADD CONSTRAINT "bookings_arrival_marked_by_staff_id_fk" FOREIGN KEY ("arrival_marked_by") REFERENCES "public"."staff"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "bookings" ADD CONSTRAINT "bookings_arrival_marked_by" CHECK ("bookings"."arrival_marked_by" is null or "bookings"."arrival" is not null);

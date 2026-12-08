@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   date,
@@ -166,6 +167,15 @@ export const bookings = pgTable(
     /** Seated or no-show, once a host marks it; see {@link bookingArrival}. */
     arrival: bookingArrival("arrival"),
     arrivalMarkedAt: timestamp("arrival_marked_at", { withTimezone: true }),
+    /**
+     * The staff member who made the mark (or seated the walk-in). Null if
+     * their account has since been removed: the mark stays, who made it
+     * is forgotten.
+     */
+    arrivalMarkedBy: uuid("arrival_marked_by").references(
+      (): AnyPgColumn => staff.id,
+      { onDelete: "set null" },
+    ),
     source: bookingSource("source").notNull().default("online"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -216,6 +226,11 @@ export const bookings = pgTable(
     check(
       "bookings_arrival_marked_at",
       sql`(${table.arrival} is null) = (${table.arrivalMarkedAt} is null)`,
+    ),
+    // Who marked it goes with the mark, and is cleared when it's undone.
+    check(
+      "bookings_arrival_marked_by",
+      sql`${table.arrivalMarkedBy} is null or ${table.arrival} is not null`,
     ),
     check("bookings_notes_length", sql`char_length(${table.notes}) <= 500`),
   ],
