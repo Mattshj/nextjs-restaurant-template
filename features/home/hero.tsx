@@ -1,12 +1,16 @@
+import Image from "next/image";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { bookingHref } from "@/lib/data/site";
 
+import { heroPhoto } from "./photos";
+
 /**
  * Homepage hero: status pill, headline, intro, the two main calls to action,
- * and a photo placeholder with tonight's availability and the seasonal badge.
+ * and a photo of a dish from the hearth with tonight's availability and the
+ * seasonal badge over it.
  */
 export function Hero() {
   return (
@@ -41,11 +45,18 @@ export function Hero() {
         </div>
       </div>
 
-      {/* Photo placeholder until real photography is provided. */}
-      <figure className="relative flex h-96 items-center justify-center rounded-banner bg-accent md:h-140">
-        <figcaption className="px-6 text-center text-sm text-muted-foreground">
-          Photo · signature dish from the hearth
-        </figcaption>
+      <figure className="relative h-96 overflow-hidden rounded-banner bg-accent md:h-140">
+        {/* The page's largest image: fetched first rather than lazily. */}
+        <Image
+          src={heroPhoto.src}
+          alt={heroPhoto.alt}
+          fill
+          sizes="(min-width: 1024px) 50vw, 100vw"
+          placeholder="blur"
+          loading="eager"
+          fetchPriority="high"
+          className="object-cover"
+        />
         <p className="absolute bottom-6 left-6 flex flex-col gap-1 rounded-xl bg-card px-5 py-4">
           <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
             Tonight at Downtown

@@ -36,6 +36,7 @@ Run lint, typecheck, tests and format check before every commit. CI (`.github/wo
 
 ```text
 app/                 Routes, root layout, globals.css (design tokens)
+assets/photos/       AI-generated photography, imported statically by next/image
 components/ui/       shadcn components, restyled to Hearthwick
 components/          Shared layout pieces (SiteHeader, SiteFooter, SectionHeader)
 features/<feature>/  Feature compositions, e.g. features/booking, features/manage-booking, features/home
@@ -105,7 +106,8 @@ The approved homepage design is [docs/design-reference/homepage-design-reference
 - Server Components by default; `"use client"` only where interaction needs it, as low in the tree as possible.
 - Accessibility: semantic HTML, a label on every input, visible focus, full keyboard support, WCAG AA contrast, `prefers-reduced-motion` respected.
 - Responsive and mobile-first; check at 375px, 768px and 1440px.
-- **Don't invent content.** Keep `[PRICE]`, `[ADDRESS]` and photo placeholders until real content is provided. No real people's names, photos, phone numbers or addresses.
+- **Don't invent content.** Keep `[PRICE]` and `[ADDRESS]` placeholders until real content is provided. No real people's names, photos, phone numbers or addresses.
+- **Photos** are AI-generated for this concept, never taken from elsewhere. They live in `assets/photos/` (compressed JPEGs) and are wired up in `features/home/photos.ts`, not `lib/data`, which plain-Node scripts import. They show no people, text, logos or signage, and the footer says they are AI-generated. Render them with `next/image` from the static import (`fill`, `sizes`, `placeholder="blur"`); only the hero loads eagerly.
 - Bookings sit behind a typed interface (`BookingService` in `lib/types.ts`): availability, holds, confirming, and finding, changing and cancelling a booking. On the server, `lib/services.ts` picks the PostgreSQL service (`lib/db/bookings.ts`) or the mock (`BOOKING_SERVICE=mock`). In the browser, the booking form and the manage-booking page reach it through the Server Actions in `features/booking/actions.ts` and `features/manage-booking/actions.ts`, each typed with only the part it uses (`BookingFlowService`, `ManageBookingService`), so the UI never changes when the source does. Booking rules (party size, booking window, hold length, same-day notice, per-client hold limits) live in `lib/booking.ts`. Guests don't sign in, so per-client limits key on `getClientKey()` (`lib/client-key.ts`), a keyed hash of the IP address; never store raw addresses. A booking is managed by reference plus email: every manage action re-checks both, counts towards the manage rate limit, and answers any mismatch with the same `BookingNotFoundError` message.
 - Server Actions take `unknown` arguments, parse them with the helpers in `lib/booking.ts`, and return expected failures as values (`ActionResult`), because production builds hide thrown error messages. In the UI, show failures with `messageForGuest(error)` (`lib/booking.ts`), which hides anything that isn't a booking error.
 - State that belongs in the URL (e.g. the booking location, `?location=`) is read with `useSearchParams` inside `<Suspense>`, so the rest of the page stays prerendered.
