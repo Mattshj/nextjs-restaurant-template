@@ -1,7 +1,10 @@
+import Image from "next/image";
 import Link from "next/link";
 
 import { SectionHeader } from "@/components/section-header";
 import { locations } from "@/lib/data/locations";
+
+import { locationPhotos } from "./photos";
 
 /**
  * "Three rooms, one fire": graphite band listing the locations. Each
@@ -22,6 +25,16 @@ export function LocationsBand() {
               key={location.id}
               className="flex flex-col gap-2.5 border-t border-graphite-border pt-6"
             >
+              <div className="relative mb-3.5 aspect-3/2 overflow-hidden rounded-card bg-graphite-border">
+                <Image
+                  src={locationPhotos[location.id].src}
+                  alt={locationPhotos[location.id].alt}
+                  fill
+                  sizes="(min-width: 768px) 33vw, 100vw"
+                  placeholder="blur"
+                  className="object-cover"
+                />
+              </div>
               <span
                 aria-hidden="true"
                 className="font-heading text-ui font-bold text-tangerine"

@@ -1,3 +1,5 @@
+import Image from "next/image";
+
 import { SectionHeader } from "@/components/section-header";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -8,7 +10,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { featuredDishes } from "@/lib/data/dishes";
-import type { Dish } from "@/lib/types";
+
+import { dishPhotos } from "./photos";
 
 /**
  * "From the hearth": featured dishes. The section id is the target of the
@@ -37,15 +40,19 @@ export function SignatureDishes() {
   );
 }
 
-function DishCard({ dish }: { dish: Dish }) {
+function DishCard({ dish }: { dish: (typeof featuredDishes)[number] }) {
+  const photo = dishPhotos[dish.name];
   return (
     <Card className="h-full">
-      {/* Photo placeholder until real photography is provided. */}
-      <div
-        aria-hidden="true"
-        className="flex h-60 items-center justify-center rounded-inset bg-accent text-sm text-muted-foreground"
-      >
-        Photo
+      <div className="relative h-60 overflow-hidden rounded-inset bg-accent">
+        <Image
+          src={photo.src}
+          alt={photo.alt}
+          fill
+          sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"
+          placeholder="blur"
+          className="object-cover"
+        />
       </div>
       <CardHeader>
         <div className="flex justify-between gap-3">

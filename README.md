@@ -106,6 +106,10 @@ After changing `lib/db/schema.ts`, run `pnpm db:generate --name <change>` and co
 | `pnpm worker`           | Run the background worker that sends guest emails (`--once` to send what's due and exit)                                            |
 | `pnpm test:e2e`         | Run Playwright smoke tests against a production build (run `pnpm build` first; first time: `pnpm exec playwright install chromium`) |
 
+## Photography
+
+The food and room photos in `assets/photos/` were generated with AI (Figma's image generator) for this concept project, so no one else's photography is used. They show no people, text, logos or signage, and the site footer says they are AI-generated. Replace them with real photography when it exists.
+
 ## Project structure
 
 ```text
@@ -124,7 +128,7 @@ scripts/          Database scripts (migrate, seed, staff accounts) and the backg
 tests/integration/ Integration test setup (test database)
 e2e/              Playwright smoke tests
 docs/             Architecture (C4 diagrams) and the approved design reference
-public/           Static assets served as-is
+assets/photos/    AI-generated photography (see below)
 ```
 
 ## Development workflow

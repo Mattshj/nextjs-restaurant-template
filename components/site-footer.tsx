@@ -6,7 +6,10 @@ import { footerNav, siteName } from "@/lib/data/site";
 export function SiteFooter() {
   return (
     <footer className="page-container flex flex-wrap justify-between gap-4 pb-12 text-sm text-muted-foreground">
-      <p>{siteName} · a concept project by MapleCatch Solutions</p>
+      <p>
+        {siteName} · a concept project by MapleCatch Solutions · photos are
+        AI-generated
+      </p>
       <nav aria-label="Footer">
         <ul className="flex flex-wrap gap-6">
           {footerNav.map((item) => (
