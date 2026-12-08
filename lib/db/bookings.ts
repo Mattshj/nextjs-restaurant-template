@@ -60,7 +60,14 @@ import {
   onFirstFreeTable,
   overlappingBookings,
 } from "./seating";
-import { bookings, diningTables, locations, serviceTimes } from "./schema";
+import { enqueueBookingEmail } from "./outbox";
+import {
+  bookings,
+  diningTables,
+  locations,
+  serviceTimes,
+  type BookingEmailDetails,
+} from "./schema";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -339,49 +346,60 @@ export function createDatabaseBookingService(
       try {
         // One statement: only a hold that is still live becomes a booking,
         // so a hold can't expire, be released or be confirmed twice midway.
-        const [row] = await db
-          .update(bookings)
-          .set({
-            status: "confirmed",
-            holdExpiresAt: null,
-            // Limits only count live holds; the key has done its job.
-            holderKey: null,
-            reference: generateReference(),
-            guestName: details.name,
-            guestEmail: details.email,
-            guestPhone: details.phone,
-            notes: details.notes || null,
-            confirmedAt: current,
-          })
-          .where(
-            and(
-              eq(bookings.id, holdId),
-              eq(bookings.status, "held"),
-              gt(bookings.holdExpiresAt, current),
-            ),
-          )
-          .returning({
-            id: bookings.id,
-            reference: bookings.reference,
-            locationId: bookings.locationId,
-            date: bookings.serviceDate,
-            time: bookings.startTime,
-            partySize: bookings.partySize,
-          });
-        if (!row) throw new HoldExpiredError(HOLD_EXPIRED_MESSAGE);
+        // The confirmation email is queued in the same transaction.
+        const confirmed = await db.transaction(async (tx) => {
+          const [row] = await tx
+            .update(bookings)
+            .set({
+              status: "confirmed",
+              holdExpiresAt: null,
+              // Limits only count live holds; the key has done its job.
+              holderKey: null,
+              reference: generateReference(),
+              guestName: details.name,
+              guestEmail: details.email,
+              guestPhone: details.phone,
+              notes: details.notes || null,
+              confirmedAt: current,
+            })
+            .where(
+              and(
+                eq(bookings.id, holdId),
+                eq(bookings.status, "held"),
+                gt(bookings.holdExpiresAt, current),
+              ),
+            )
+            .returning({
+              id: bookings.id,
+              reference: bookings.reference,
+              locationId: bookings.locationId,
+              date: bookings.serviceDate,
+              time: bookings.startTime,
+              partySize: bookings.partySize,
+            });
+          if (!row) throw new HoldExpiredError(HOLD_EXPIRED_MESSAGE);
 
-        return {
-          id: row.id,
-          // Set by this update; the column is only nullable for holds.
-          reference: row.reference!,
-          request: {
-            locationId: row.locationId as LocationId,
-            date: row.date,
-            partySize: row.partySize,
-            time: row.time.slice(0, 5),
-          },
-          guestName: details.name,
-        };
+          const booking: ConfirmedBooking = {
+            id: row.id,
+            // Set by this update; the column is only nullable for holds.
+            reference: row.reference!,
+            request: {
+              locationId: row.locationId as LocationId,
+              date: row.date,
+              partySize: row.partySize,
+              time: row.time.slice(0, 5),
+            },
+            guestName: details.name,
+          };
+          await enqueueBookingEmail(tx, {
+            kind: "booking_confirmed",
+            bookingId: booking.id,
+            recipient: details.email,
+            details: emailDetails(booking),
+          });
+          return booking;
+        });
+        return confirmed;
       } catch (error) {
         if (!isReferenceTaken(error) || attempt >= REFERENCE_ATTEMPTS) {
           throw error;
@@ -409,6 +427,7 @@ export function createDatabaseBookingService(
         time: bookings.startTime,
         partySize: bookings.partySize,
         guestName: bookings.guestName,
+        guestEmail: bookings.guestEmail,
         arrival: bookings.arrival,
         timezone: locations.timezone,
       })
@@ -441,7 +460,8 @@ export function createDatabaseBookingService(
       guestName: row.guestName ?? "",
       canChange: row.status === "confirmed" && !started,
     };
-    return { id: row.id, booking };
+    // It matched the lookup's email, so it's set.
+    return { id: row.id, booking, email: row.guestEmail! };
   }
 
   /** {@link findOwned}, for a booking that must still be changeable. */
@@ -473,7 +493,7 @@ export function createDatabaseBookingService(
     lookup: BookingLookup,
     change: BookingChange,
   ): Promise<ManagedBooking> {
-    const { id, booking } = await findChangeable(lookup);
+    const { id, booking, email } = await findChangeable(lookup);
     const request: HoldRequest = {
       locationId: booking.request.locationId,
       date: change.date,
@@ -509,26 +529,46 @@ export function createDatabaseBookingService(
         if (!row) throw new BookingClosedError(BOOKING_CANCELLED_MESSAGE);
         return row;
       });
-      return { ...booking, request };
+      const changed = { ...booking, request };
+      await enqueueBookingEmail(tx, {
+        kind: "booking_changed",
+        bookingId: id,
+        recipient: email,
+        details: emailDetails(changed),
+      });
+      return changed;
     });
   }
 
   async function cancelBooking(lookup: BookingLookup): Promise<ManagedBooking> {
-    const { id, booking } = await findChangeable(lookup);
-    const [row] = await db
-      .update(bookings)
-      .set({ status: "cancelled", cancelledAt: now() })
-      .where(
-        and(
-          eq(bookings.id, id),
-          eq(bookings.status, "confirmed"),
-          // A host may have seated them since it was looked up.
-          isNull(bookings.arrival),
-        ),
-      )
-      .returning({ id: bookings.id });
-    if (!row) throw new BookingClosedError(BOOKING_CANCELLED_MESSAGE);
-    return { ...booking, status: "cancelled", canChange: false };
+    const { id, booking, email } = await findChangeable(lookup);
+    return db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(bookings)
+        .set({ status: "cancelled", cancelledAt: now() })
+        .where(
+          and(
+            eq(bookings.id, id),
+            eq(bookings.status, "confirmed"),
+            // A host may have seated them since it was looked up.
+            isNull(bookings.arrival),
+          ),
+        )
+        .returning({ id: bookings.id });
+      if (!row) throw new BookingClosedError(BOOKING_CANCELLED_MESSAGE);
+      await enqueueBookingEmail(tx, {
+        kind: "booking_cancelled",
+        bookingId: id,
+        recipient: email,
+        details: emailDetails(booking),
+      });
+      const cancelled: ManagedBooking = {
+        ...booking,
+        status: "cancelled",
+        canChange: false,
+      };
+      return cancelled;
+    });
   }
 
   return {
@@ -540,6 +580,22 @@ export function createDatabaseBookingService(
     getTimesForChange,
     changeBooking,
     cancelBooking,
+  };
+}
+
+/** What an email about a booking says, as the booking stands now. */
+function emailDetails(booking: {
+  reference: string;
+  guestName: string;
+  request: HoldRequest;
+}): BookingEmailDetails {
+  return {
+    reference: booking.reference,
+    guestName: booking.guestName,
+    locationId: booking.request.locationId,
+    date: booking.request.date,
+    time: booking.request.time,
+    partySize: booking.request.partySize,
   };
 }
 

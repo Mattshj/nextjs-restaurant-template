@@ -53,6 +53,12 @@ jobs:
       - uses: ./.github/actions/setup
 
       - run: pnpm test:integration
+      # The worker script starts, sends what the tests left queued, and
+      # stops: catches a broken entry point the unit tests can't.
+      - name: Run the background worker once
+        run: pnpm worker --once
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
 
   e2e:
     name: Build and end-to-end tests

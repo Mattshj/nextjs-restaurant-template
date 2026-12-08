@@ -50,6 +50,7 @@ Copy `.env.example` to `.env.local` for local overrides. In every deployed envir
 | `BOOKING_SERVICE`    | `database` (default) or `mock`. `mock` serves availability and bookings from memory, for demos without a database; the e2e tests use it. |
 | `CLIENT_KEY_SECRET`  | Secret for hashing client IP addresses into the keys used by per-client hold limits. Without it, limits reset when the server restarts.  |
 | `BETTER_AUTH_SECRET` | Signs staff session cookies. Required in production.                                                                                     |
+| `MAILER`             | How the worker sends email: `log` (default) prints each email instead of sending it, until a provider is added.                          |
 | `BETTER_AUTH_URL`    | Origin staff sign in from. Defaults to `SITE_URL`.                                                                                       |
 
 ### Database
@@ -76,6 +77,12 @@ Staff sign in at `/sign-in` to reach the host dashboard at `/host`, which lists 
 STAFF_PASSWORD='at least 12 characters' pnpm staff:create --name "Sam Host" --email sam@example.com --role host
 ```
 
+Guests are emailed when a booking is confirmed, changed or cancelled. The email is queued in the database with the booking change, and the background worker sends it; run it alongside the app:
+
+```bash
+pnpm worker   # prints emails to the console until a provider is added (MAILER=log)
+```
+
 After changing `lib/db/schema.ts`, run `pnpm db:generate --name <change>` and commit the new SQL file in `drizzle/`.
 
 ## Scripts
@@ -95,7 +102,8 @@ After changing `lib/db/schema.ts`, run `pnpm db:generate --name <change>` and co
 | `pnpm db:generate`      | Generate a SQL migration from `lib/db/schema.ts`                                                                                    |
 | `pnpm db:migrate`       | Apply migrations (`--test` for the test database)                                                                                   |
 | `pnpm db:seed`          | Load development data                                                                                                               |
-| `pnpm staff:create`     | Create a staff account (`--name`, `--email`, `--role host                                                                           | manager`; password from `STAFF_PASSWORD`) |
+| `pnpm staff:create`     | Create a staff account (`--name`, `--email`, `--role` `host` or `manager`; password from `STAFF_PASSWORD`)                          |
+| `pnpm worker`           | Run the background worker that sends guest emails (`--once` to send what's due and exit)                                            |
 | `pnpm test:e2e`         | Run Playwright smoke tests against a production build (run `pnpm build` first; first time: `pnpm exec playwright install chromium`) |
 
 ## Project structure
@@ -107,11 +115,12 @@ components/       Shared layout pieces (header, footer, section header)
 features/         Feature code: home sections, booking panel, manage booking, staff sign-in
 lib/              Types, content, booking rules and utilities
 lib/auth/         Staff authentication (Better Auth) and the staff data access layer
+lib/email/        Guest emails: their content and the mailer that sends them
 lib/host/         Host dashboard data (staff only)
 lib/mock/         In-memory booking service, for unit tests and demos
-lib/db/           Database schema, client, seed data and booking service
+lib/db/           Database schema, client, seed data, booking service and email outbox
 drizzle/          Generated SQL migrations
-scripts/          Database scripts (migrate, seed)
+scripts/          Database scripts (migrate, seed, staff accounts) and the background worker
 tests/integration/ Integration test setup (test database)
 e2e/              Playwright smoke tests
 docs/             Architecture (C4 diagrams) and the approved design reference

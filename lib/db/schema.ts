@@ -7,6 +7,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   smallint,
@@ -236,6 +237,87 @@ export const bookings = pgTable(
   ],
 );
 
+/** Why a guest is emailed about their booking. */
+export const emailKind = pgEnum("email_kind", [
+  "booking_confirmed",
+  "booking_changed",
+  "booking_cancelled",
+]);
+
+/** Where an email is in the outbox: waiting, sent, or given up on. */
+export const emailStatus = pgEnum("email_status", [
+  "pending",
+  "sent",
+  "failed",
+]);
+
+/**
+ * The booking details an email describes, as they were when it was queued,
+ * so a later change can't alter an email about an earlier one.
+ */
+export type BookingEmailDetails = {
+  /** Without the `HW-` prefix. */
+  reference: string;
+  guestName: string;
+  locationId: string;
+  /** `YYYY-MM-DD` and `HH:mm`. */
+  date: string;
+  time: string;
+  partySize: number;
+};
+
+/**
+ * Transactional outbox for guest emails (lib/db/outbox.ts). A row is
+ * written in the same transaction as the booking change it reports, so a
+ * change is never made without its email queued, nor an email queued for
+ * a change that rolled back. The background worker sends due rows; see
+ * docs/architecture/c4.md.
+ */
+export const emailOutbox = pgTable(
+  "email_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: emailKind("kind").notNull(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .references(() => bookings.id, { onDelete: "cascade" }),
+    /** The guest's address when the email was queued. */
+    recipient: text("recipient").notNull(),
+    details: jsonb("details").$type<BookingEmailDetails>().notNull(),
+    status: emailStatus("status").notNull().default("pending"),
+    /** Send attempts so far, counted when a worker claims the row. */
+    attempts: smallint("attempts").notNull().default(0),
+    /** When a pending row is next due to be sent. */
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /**
+     * A worker's claim on the row, until this time. If the worker dies
+     * mid-send, the lease runs out and another worker takes the row over.
+     */
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    /** Why the last attempt failed, for whoever investigates. */
+    lastError: text("last_error"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    // Workers only ever look for pending rows that are due.
+    index("email_outbox_due_idx")
+      .on(table.nextAttemptAt)
+      .where(sql`${table.status} = 'pending'`),
+    index("email_outbox_booking_idx").on(table.bookingId),
+    check("email_outbox_attempts", sql`${table.attempts} >= 0`),
+    // Sent rows say when, and only they do.
+    check(
+      "email_outbox_sent_at",
+      sql`(${table.status} = 'sent') = (${table.sentAt} is not null)`,
+    ),
+  ],
+);
+
 /**
  * Fixed-window counters for rate limits (lib/db/rate-limit.ts), shared by
  * every server instance. One row per limited key, e.g. `hold:<client key>`;
@@ -260,6 +342,7 @@ export type DiningTable = typeof diningTables.$inferSelect;
 export type ServiceTime = typeof serviceTimes.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export type NewBooking = typeof bookings.$inferInsert;
+export type OutboxEmail = typeof emailOutbox.$inferSelect;
 
 /*
  * Staff accounts, used by Better Auth (lib/auth/server.ts) through its
