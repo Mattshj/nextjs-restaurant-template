@@ -47,7 +47,8 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     // Smoke tests use the in-memory availability mock, so they need no
     // database and never leave holds in one. Integration tests cover the
-    // PostgreSQL service.
+    // PostgreSQL service. Staff sign-in tests need DATABASE_URL and a
+    // staff account (see e2e/staff.spec.ts), which CI provides.
     env: { AVAILABILITY_SOURCE: "mock" },
   },
 });

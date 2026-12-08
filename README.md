@@ -49,6 +49,8 @@ Copy `.env.example` to `.env.local` for local overrides. In every deployed envir
 | `TEST_DATABASE_URL`   | Separate PostgreSQL database for integration tests. Its name must end in `_test`, because the test setup rebuilds its schema.           |
 | `AVAILABILITY_SOURCE` | `database` (default) or `mock`. `mock` serves availability from memory, for demos without a database; the e2e tests use it.             |
 | `CLIENT_KEY_SECRET`   | Secret for hashing client IP addresses into the keys used by per-client hold limits. Without it, limits reset when the server restarts. |
+| `BETTER_AUTH_SECRET`  | Signs staff session cookies. Required in production.                                                                                    |
+| `BETTER_AUTH_URL`     | Origin staff sign in from. Defaults to `SITE_URL`.                                                                                      |
 
 ### Database
 
@@ -66,6 +68,12 @@ Put both connection strings in `.env.local`, then:
 pnpm db:migrate         # apply migrations to DATABASE_URL
 pnpm db:seed            # load locations, tables and service times
 pnpm test:integration   # rebuilds the test database and runs integration tests
+```
+
+Staff sign in at `/sign-in` to reach the host dashboard at `/host`. There is no public sign-up; create an account with:
+
+```bash
+STAFF_PASSWORD='at least 12 characters' pnpm staff:create --name "Sam Host" --email sam@example.com --role host
 ```
 
 After changing `lib/db/schema.ts`, run `pnpm db:generate --name <change>` and commit the new SQL file in `drizzle/`.
@@ -87,6 +95,7 @@ After changing `lib/db/schema.ts`, run `pnpm db:generate --name <change>` and co
 | `pnpm db:generate`      | Generate a SQL migration from `lib/db/schema.ts`                                                                                    |
 | `pnpm db:migrate`       | Apply migrations (`--test` for the test database)                                                                                   |
 | `pnpm db:seed`          | Load development data                                                                                                               |
+| `pnpm staff:create`     | Create a staff account (`--name`, `--email`, `--role host                                                                           | manager`; password from `STAFF_PASSWORD`) |
 | `pnpm test:e2e`         | Run Playwright smoke tests against a production build (run `pnpm build` first; first time: `pnpm exec playwright install chromium`) |
 
 ## Project structure
@@ -95,8 +104,9 @@ After changing `lib/db/schema.ts`, run `pnpm db:generate --name <change>` and co
 app/              Routes, root layout and design tokens (globals.css)
 components/ui/    shadcn/ui components, restyled to Hearthwick
 components/       Shared layout pieces (header, footer, section header)
-features/         Feature code: home sections, booking panel, manage booking
+features/         Feature code: home sections, booking panel, manage booking, staff sign-in
 lib/              Types, content, booking rules and utilities
+lib/auth/         Staff authentication (Better Auth) and the staff data access layer
 lib/mock/         In-memory availability service, for unit tests and demos
 lib/db/           Database schema, client, seed data and availability service
 drizzle/          Generated SQL migrations

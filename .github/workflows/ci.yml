@@ -58,14 +58,42 @@ jobs:
     name: Build and end-to-end tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Bookings use the in-memory mock (see playwright.config.ts); staff
+    # sign-in needs real accounts and sessions, so it gets PostgreSQL.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hearthwick
+          POSTGRES_PASSWORD: hearthwick
+          POSTGRES_DB: hearthwick
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hearthwick -d hearthwick"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://hearthwick:hearthwick@localhost:5432/hearthwick
+      # Test-only values: this database and account exist only in this job.
+      BETTER_AUTH_SECRET: ci-only-secret-for-end-to-end-tests-0123456789
+      BETTER_AUTH_URL: http://localhost:3200
+      E2E_STAFF_NAME: Sam Host
+      E2E_STAFF_EMAIL: sam.host@example.com
+      E2E_STAFF_PASSWORD: ci-only-staff-password
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
 
+      - run: pnpm db:migrate
+      - name: Create the staff account the tests sign in with
+        run: pnpm staff:create --name "$E2E_STAFF_NAME" --email "$E2E_STAFF_EMAIL" --role host
+        env:
+          STAFF_PASSWORD: ${{ env.E2E_STAFF_PASSWORD }}
       - run: pnpm build
       - name: Install Chromium for Playwright
         run: pnpm exec playwright install --with-deps chromium
-      # Uses the in-memory availability mock (see playwright.config.ts).
       - run: pnpm test:e2e
 
       - name: Upload Playwright traces

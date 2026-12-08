@@ -16,9 +16,11 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env.local --import tsx scripts/db-migrate.mts",
     "db:seed": "node --env-file-if-exists=.env.local --import tsx scripts/db-seed.mts",
+    "staff:create": "node --env-file-if-exists=.env.local --import tsx scripts/staff-create.mts",
     "test:integration": "vitest run --config vitest.integration.config.mts"
   },
   "dependencies": {
+    "better-auth": "^1.7.30",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "date-fns": "^4.4.0",
