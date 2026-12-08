@@ -4,10 +4,7 @@ import {
   toActionResult,
   type ActionResult,
 } from "@/features/booking/action-result";
-import {
-  getAvailabilityService,
-  getManageRateLimiter,
-} from "@/lib/availability";
+import { getBookingService, getManageRateLimiter } from "@/lib/services";
 import {
   TOO_MANY_MANAGE_ATTEMPTS_MESSAGE,
   TooManyAttemptsError,
@@ -53,9 +50,7 @@ export async function findBookingAction(
   lookup: unknown,
 ): Promise<ActionResult<ManagedBooking>> {
   return toActionResult(() =>
-    withLookup(lookup, (verified) =>
-      getAvailabilityService().findBooking(verified),
-    ),
+    withLookup(lookup, (verified) => getBookingService().findBooking(verified)),
   );
 }
 
@@ -72,7 +67,7 @@ export async function findTimesForChangeAction(
   return toActionResult(() => {
     const parsed = parseChangeSearch(search);
     return withLookup(lookup, (verified) =>
-      getAvailabilityService().getTimesForChange(verified, parsed),
+      getBookingService().getTimesForChange(verified, parsed),
     );
   });
 }
@@ -92,7 +87,7 @@ export async function changeBookingAction(
   return toActionResult(() => {
     const parsed = parseBookingChange(change);
     return withLookup(lookup, (verified) =>
-      getAvailabilityService().changeBooking(verified, parsed),
+      getBookingService().changeBooking(verified, parsed),
     );
   });
 }
@@ -107,7 +102,7 @@ export async function cancelBookingAction(
 ): Promise<ActionResult<ManagedBooking>> {
   return toActionResult(() =>
     withLookup(lookup, (verified) =>
-      getAvailabilityService().cancelBooking(verified),
+      getBookingService().cancelBooking(verified),
     ),
   );
 }

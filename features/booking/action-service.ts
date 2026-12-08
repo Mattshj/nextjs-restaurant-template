@@ -9,12 +9,12 @@ import {
 } from "./actions";
 
 /**
- * The booking form's availability service in the browser. Each call is a
- * Server Action round trip to whichever service `lib/availability.ts` picks.
+ * The booking form's booking service in the browser. Each call is a
+ * Server Action round trip to whichever service `lib/services.ts` picks.
  * Failed results are rethrown as their original error classes (see
  * `unwrapActionResult`), so the form handles them as if the service ran here.
  */
-export const actionAvailabilityService: BookingFlowService = {
+export const actionBookingService: BookingFlowService = {
   async getAvailability(request) {
     return unwrapActionResult(await findTablesAction(request));
   },

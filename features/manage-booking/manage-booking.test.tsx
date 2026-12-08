@@ -7,8 +7,8 @@ import {
   BOOKING_STARTED_MESSAGE,
   formatReference,
 } from "@/lib/booking";
-import { createMockAvailabilityService } from "@/lib/mock/availability";
-import type { AvailabilityService, ManageBookingService } from "@/lib/types";
+import { createMockBookingService } from "@/lib/mock/bookings";
+import type { BookingService, ManageBookingService } from "@/lib/types";
 
 import { CHOOSE_TIME_MESSAGE } from "./change-booking-form";
 import { EMAIL_MISSING_MESSAGE, REFERENCE_FORMAT_MESSAGE } from "./lookup-form";
@@ -32,7 +32,7 @@ const EMAIL = "alex@example.com";
 
 /** A mock service with one confirmed booking at Riverside, Fri 27 Nov. */
 async function serviceWithBooking() {
-  const service = createMockAvailabilityService({ delayMs: 0 });
+  const service = createMockBookingService({ delayMs: 0 });
   const request = {
     locationId: "riverside",
     date: "2026-11-27",
@@ -50,7 +50,7 @@ async function serviceWithBooking() {
 }
 
 function renderManage(
-  service: ManageBookingService | AvailabilityService,
+  service: ManageBookingService | BookingService,
   initialReference?: string,
 ) {
   const user = userEvent.setup();

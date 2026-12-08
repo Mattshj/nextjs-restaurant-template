@@ -24,7 +24,7 @@ import {
 } from "@/lib/booking";
 import type {
   AvailabilityRequest,
-  AvailabilityService,
+  BookingService,
   BookingChange,
   BookingLookup,
   ConfirmedBooking,
@@ -73,10 +73,10 @@ type MockAvailabilityOptions = {
  * Dates and times use the machine's own timezone; the database service
  * uses each location's.
  */
-export function createMockAvailabilityService({
+export function createMockBookingService({
   now = () => new Date(),
   delayMs = 300,
-}: MockAvailabilityOptions = {}): AvailabilityService {
+}: MockAvailabilityOptions = {}): BookingService {
   const activeHolds = new Map<string, TableHold>();
   /** Client key of each active hold made for a client, by hold id. */
   const holders = new Map<string, string>();

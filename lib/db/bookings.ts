@@ -35,7 +35,7 @@ import {
 } from "@/lib/booking";
 import type {
   AvailabilityRequest,
-  AvailabilityService,
+  BookingService,
   BookingChange,
   BookingLookup,
   ConfirmedBooking,
@@ -94,10 +94,10 @@ type DatabaseAvailabilityOptions = {
  *
  * @param db - Drizzle client: the app's shared one or a test database.
  */
-export function createDatabaseAvailabilityService(
+export function createDatabaseBookingService(
   db: Database,
   { now = () => new Date() }: DatabaseAvailabilityOptions = {},
-): AvailabilityService {
+): BookingService {
   /**
    * Loads the location's settings and validates the request against today
    * in its timezone. Returns the range of start minutes bookable that day.

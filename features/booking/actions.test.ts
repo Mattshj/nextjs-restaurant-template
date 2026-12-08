@@ -7,7 +7,7 @@ import {
   TOO_MANY_LIVE_HOLDS_MESSAGE,
 } from "@/lib/booking";
 import { clientKeyFor } from "@/lib/client-key";
-import { createMockAvailabilityService } from "@/lib/mock/availability";
+import { createMockBookingService } from "@/lib/mock/bookings";
 
 import {
   confirmBookingAction,
@@ -17,7 +17,7 @@ import {
 } from "./actions";
 
 // Wednesday 25 November 2026, noon.
-const service = createMockAvailabilityService({
+const service = createMockBookingService({
   now: () => new Date(2026, 10, 25, 12, 0),
   delayMs: 0,
 });
@@ -25,8 +25,8 @@ const service = createMockAvailabilityService({
 const rateLimiter = {
   consume: vi.fn<(key: string) => Promise<boolean>>(async () => true),
 };
-vi.mock("@/lib/availability", () => ({
-  getAvailabilityService: () => service,
+vi.mock("@/lib/services", () => ({
+  getBookingService: () => service,
   getHoldRateLimiter: () => rateLimiter,
 }));
 

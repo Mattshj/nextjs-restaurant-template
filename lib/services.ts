@@ -11,29 +11,29 @@ import {
   SIGN_IN_ATTEMPT_WINDOW_MINUTES,
 } from "@/lib/auth/rules";
 import { getDb } from "@/lib/db";
-import { createDatabaseAvailabilityService } from "@/lib/db/availability";
+import { createDatabaseBookingService } from "@/lib/db/bookings";
 import { createDatabaseRateLimiter } from "@/lib/db/rate-limit";
-import { createMockAvailabilityService } from "@/lib/mock/availability";
+import { createMockBookingService } from "@/lib/mock/bookings";
 import { createMemoryRateLimiter } from "@/lib/mock/rate-limit";
-import type { AvailabilityService, RateLimiter } from "@/lib/types";
+import type { BookingService, RateLimiter } from "@/lib/types";
 
-let service: AvailabilityService | undefined;
+let service: BookingService | undefined;
 
 /**
- * The availability service behind the booking Server Actions, and the single
+ * The booking service behind the booking and manage-booking Server Actions, and the single
  * place that picks it (see docs/architecture/c4.md):
  *
- * - `AVAILABILITY_SOURCE=database` (the default): PostgreSQL via `DATABASE_URL`.
- * - `AVAILABILITY_SOURCE=mock`: the in-memory mock, for demos and end-to-end
+ * - `BOOKING_SERVICE=database` (the default): PostgreSQL via `DATABASE_URL`.
+ * - `BOOKING_SERVICE=mock`: the in-memory mock, for demos and end-to-end
  *   tests without a database. Its holds live in this server process only.
  *
  * Created on first use, so building and prerendering never need a database.
  *
- * @throws if `AVAILABILITY_SOURCE` has another value, or the database
+ * @throws if `BOOKING_SERVICE` has another value, or the database
  *   source is chosen without `DATABASE_URL`.
  */
-export function getAvailabilityService(): AvailabilityService {
-  service ??= createService(availabilitySource());
+export function getBookingService(): BookingService {
+  service ??= createService(bookingServiceChoice());
   return service;
 }
 
@@ -78,14 +78,14 @@ export function getSignInRateLimiter(): RateLimiter {
 }
 
 /**
- * A named rate limiter, stored with the availability source: in
+ * A named rate limiter, stored with the booking service: in
  * PostgreSQL, shared by every server instance, or in memory with the mock.
  */
 function rateLimiter(name: string, limit: number, windowMinutes: number) {
   let limiter = rateLimiters.get(name);
   if (!limiter) {
     limiter =
-      availabilitySource() === "mock"
+      bookingServiceChoice() === "mock"
         ? createMemoryRateLimiter({ limit, windowMinutes })
         : createDatabaseRateLimiter(getDb(), { name, limit, windowMinutes });
     rateLimiters.set(name, limiter);
@@ -93,19 +93,19 @@ function rateLimiter(name: string, limit: number, windowMinutes: number) {
   return limiter;
 }
 
-/** @throws if `AVAILABILITY_SOURCE` is set to anything else. */
-function availabilitySource(): "database" | "mock" {
-  const source = process.env.AVAILABILITY_SOURCE ?? "database";
+/** @throws if `BOOKING_SERVICE` is set to anything else. */
+function bookingServiceChoice(): "database" | "mock" {
+  const source = process.env.BOOKING_SERVICE ?? "database";
   if (source !== "database" && source !== "mock") {
     throw new Error(
-      `AVAILABILITY_SOURCE must be "database" or "mock" (got "${source}").`,
+      `BOOKING_SERVICE must be "database" or "mock" (got "${source}").`,
     );
   }
   return source;
 }
 
-function createService(source: "database" | "mock"): AvailabilityService {
+function createService(source: "database" | "mock"): BookingService {
   return source === "mock"
-    ? createMockAvailabilityService()
-    : createDatabaseAvailabilityService(getDb());
+    ? createMockBookingService()
+    : createDatabaseBookingService(getDb());
 }

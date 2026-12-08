@@ -2,7 +2,7 @@ import { DrizzleQueryError } from "drizzle-orm";
 import postgres from "postgres";
 import { describe, expect, it } from "vitest";
 
-import { isOverlapConflict } from "./availability";
+import { isOverlapConflict } from "./bookings";
 import { BOOKINGS_NO_OVERLAP } from "./schema";
 
 function postgresError(code: string, constraint_name?: string) {

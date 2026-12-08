@@ -42,15 +42,15 @@ Open [http://localhost:3000](http://localhost:3000) to see the site.
 
 Copy `.env.example` to `.env.local` for local overrides. In every deployed environment, set:
 
-| Variable              | Purpose                                                                                                                                 |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `SITE_URL`            | Public base URL, used for canonical links, Open Graph URLs, the sitemap and structured data. Defaults to `http://localhost:3000`.       |
-| `DATABASE_URL`        | PostgreSQL connection string for the app and the `db:*` scripts.                                                                        |
-| `TEST_DATABASE_URL`   | Separate PostgreSQL database for integration tests. Its name must end in `_test`, because the test setup rebuilds its schema.           |
-| `AVAILABILITY_SOURCE` | `database` (default) or `mock`. `mock` serves availability from memory, for demos without a database; the e2e tests use it.             |
-| `CLIENT_KEY_SECRET`   | Secret for hashing client IP addresses into the keys used by per-client hold limits. Without it, limits reset when the server restarts. |
-| `BETTER_AUTH_SECRET`  | Signs staff session cookies. Required in production.                                                                                    |
-| `BETTER_AUTH_URL`     | Origin staff sign in from. Defaults to `SITE_URL`.                                                                                      |
+| Variable             | Purpose                                                                                                                                  |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `SITE_URL`           | Public base URL, used for canonical links, Open Graph URLs, the sitemap and structured data. Defaults to `http://localhost:3000`.        |
+| `DATABASE_URL`       | PostgreSQL connection string for the app and the `db:*` scripts.                                                                         |
+| `TEST_DATABASE_URL`  | Separate PostgreSQL database for integration tests. Its name must end in `_test`, because the test setup rebuilds its schema.            |
+| `BOOKING_SERVICE`    | `database` (default) or `mock`. `mock` serves availability and bookings from memory, for demos without a database; the e2e tests use it. |
+| `CLIENT_KEY_SECRET`  | Secret for hashing client IP addresses into the keys used by per-client hold limits. Without it, limits reset when the server restarts.  |
+| `BETTER_AUTH_SECRET` | Signs staff session cookies. Required in production.                                                                                     |
+| `BETTER_AUTH_URL`    | Origin staff sign in from. Defaults to `SITE_URL`.                                                                                       |
 
 ### Database
 
@@ -108,8 +108,8 @@ features/         Feature code: home sections, booking panel, manage booking, st
 lib/              Types, content, booking rules and utilities
 lib/auth/         Staff authentication (Better Auth) and the staff data access layer
 lib/host/         Host dashboard data (staff only)
-lib/mock/         In-memory availability service, for unit tests and demos
-lib/db/           Database schema, client, seed data and availability service
+lib/mock/         In-memory booking service, for unit tests and demos
+lib/db/           Database schema, client, seed data and booking service
 drizzle/          Generated SQL migrations
 scripts/          Database scripts (migrate, seed)
 tests/integration/ Integration test setup (test database)

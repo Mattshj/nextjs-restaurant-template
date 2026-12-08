@@ -11,7 +11,7 @@ import {
   TOO_MANY_HOLD_ATTEMPTS_MESSAGE,
   TOO_MANY_LIVE_HOLDS_MESSAGE,
 } from "@/lib/booking";
-import { createMockAvailabilityService } from "@/lib/mock/availability";
+import { createMockBookingService } from "@/lib/mock/bookings";
 import type {
   BookingFlowService,
   HoldRequest,
@@ -37,7 +37,7 @@ afterEach(() => {
 
 function renderForm({
   locationId = "riverside",
-  service = createMockAvailabilityService({ delayMs: 0 }),
+  service = createMockBookingService({ delayMs: 0 }),
   onLocationChange,
 }: {
   locationId?: LocationId;
@@ -196,7 +196,7 @@ describe("BookingForm", () => {
     }
 
     function spiedService() {
-      const service = createMockAvailabilityService({ delayMs: 0 });
+      const service = createMockBookingService({ delayMs: 0 });
       return {
         service,
         holdTable: vi.spyOn(service, "holdTable"),
@@ -237,7 +237,7 @@ describe("BookingForm", () => {
 
     describe("completing the booking", () => {
       async function holdFirstTime(
-        service = createMockAvailabilityService({ delayMs: 0 }),
+        service = createMockBookingService({ delayMs: 0 }),
       ) {
         const { user } = renderForm({ service });
         const [first] = await showTimes(user);

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { locations as siteLocations } from "@/lib/data/locations";
 import { connectTestDb, truncateAll } from "@/tests/integration/db";
 
-import { isOverlapConflict, isReferenceTaken } from "./availability";
+import { isOverlapConflict, isReferenceTaken } from "./bookings";
 import {
   BOOKINGS_NO_OVERLAP,
   bookings,
@@ -192,7 +192,7 @@ describe("schema constraints", () => {
       await expect(overlapping).rejects.toSatisfy(isOverlapConflict);
     });
 
-    it("counts expired holds, which the availability service clears", async () => {
+    it("counts expired holds, which the booking service clears", async () => {
       const table = await tableAt("downtown");
       const hold = {
         ...bookingFor(table),

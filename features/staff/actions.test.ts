@@ -19,7 +19,7 @@ vi.mock("@/lib/auth", () => ({ getAuth: () => ({ api }) }));
 const rateLimiter = {
   consume: vi.fn<(key: string) => Promise<boolean>>(async () => true),
 };
-vi.mock("@/lib/availability", () => ({
+vi.mock("@/lib/services", () => ({
   getSignInRateLimiter: () => rateLimiter,
 }));
 
