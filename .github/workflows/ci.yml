@@ -94,8 +94,23 @@ jobs:
         env:
           STAFF_PASSWORD: ${{ env.E2E_STAFF_PASSWORD }}
       - run: pnpm build
-      - name: Install Chromium for Playwright
-        run: pnpm exec playwright install --with-deps chromium
+      # The tests run headless, so Chromium's headless shell is all they
+      # need. GitHub's Ubuntu image already has the system libraries it
+      # uses (it ships Google Chrome), so no `--with-deps`: fetching those
+      # packages took most of this job. The browser is cached per locked
+      # Playwright version.
+      - name: Find the locked Playwright version
+        id: playwright
+        run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - name: Cache Chromium's headless shell
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-headless-shell
+      - name: Install Chromium's headless shell
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --only-shell chromium
       - run: pnpm test:e2e
 
       - name: Upload Playwright traces
