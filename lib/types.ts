@@ -110,6 +110,10 @@ export type DayBooking = {
   /** Without the `HW-` prefix. */
   reference: string;
   status: "confirmed" | "cancelled";
+  /** Marked by a host during service; `null` until then. */
+  arrival: "seated" | "no_show" | null;
+  /** `walk_in` for parties a host seated without a booking. */
+  source: "online" | "walk_in";
   /** Start and end of the seating, `HH:mm`. */
   time: string;
   endTime: string;

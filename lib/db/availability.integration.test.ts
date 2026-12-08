@@ -564,6 +564,37 @@ describe("managing a booking", () => {
         BookingClosedError,
       );
     });
+
+    it("closes once a host has marked the guest seated or a no-show", async () => {
+      for (const arrival of ["seated", "no_show"] as const) {
+        const { id, lookup } = await book(largeParty);
+        await db
+          .update(bookings)
+          .set({ arrival, arrivalMarkedAt: NOON })
+          .where(eq(bookings.id, id));
+
+        expect((await service.findBooking(lookup)).canChange).toBe(false);
+        await expect(
+          service.changeBooking(lookup, { ...largeParty, time: "21:00" }),
+        ).rejects.toThrow(BOOKING_STARTED_MESSAGE);
+        await expect(service.cancelBooking(lookup)).rejects.toThrow(
+          BookingClosedError,
+        );
+        await db.delete(bookings);
+      }
+    });
+  });
+
+  it("offers a no-show's table to other guests again", async () => {
+    const { id } = await book(largeParty);
+    expect(await times("old-town", 10)).toEqual(["21:00"]);
+
+    await db
+      .update(bookings)
+      .set({ arrival: "no_show", arrivalMarkedAt: NOON })
+      .where(eq(bookings.id, id));
+
+    expect(await times("old-town", 10)).toEqual([...SERVICE_TIMES]);
   });
 
   describe("getTimesForChange", () => {

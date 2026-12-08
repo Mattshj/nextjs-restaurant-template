@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { Button } from "@/components/ui/button";
 import { DayNav } from "@/features/host/day-nav";
 import { DaySheet } from "@/features/host/day-sheet";
+import { WalkInForm } from "@/features/host/walk-in-form";
 import { signOutAction } from "@/features/staff/actions";
 import { requireStaff } from "@/lib/auth";
 import { getDaySheet } from "@/lib/host";
@@ -17,7 +18,8 @@ const roleNames = { host: "Host", manager: "Manager" } as const;
 
 /**
  * The host dashboard: a location's bookings for a day, chosen with
- * `?location=` and `?date=` (today at the location by default). The heading
+ * `?location=` and `?date=` (today at the location by default). On today's
+ * sheet, hosts also mark arrivals and seat walk-ins. The heading
  * is in the static shell; the rest depends on who is signed in and on the
  * URL, so it streams in behind `<Suspense>`. Anyone not signed in is sent
  * to `/sign-in`.
@@ -69,6 +71,9 @@ async function Dashboard({
           today={sheet.today}
         />
       </div>
+      {sheet.date === sheet.today && (
+        <WalkInForm key={sheet.locationId} locationId={sheet.locationId} />
+      )}
       <DaySheet sheet={sheet} />
     </>
   );
