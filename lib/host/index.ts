@@ -1,6 +1,6 @@
 import "server-only";
 
-import { requireStaff } from "@/lib/auth";
+import { requireManager, requireStaff } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import {
   addWalkIn,
@@ -9,9 +9,16 @@ import {
   markArrival,
   type SeatedWalkIn,
 } from "@/lib/db/host";
+import { getLocationInsights, type LocationInsights } from "@/lib/db/insights";
 import type { DayBooking, LocationId } from "@/lib/types";
 
 import { parseDayParams, type DayParams } from "./day";
+import {
+  parseInsightsLocation,
+  parseInsightsRange,
+  type InsightsParams,
+  type InsightsRange,
+} from "./range";
 import type { ArrivalMark } from "./rules";
 
 /** One location's bookings for one day, as the host dashboard shows them. */
@@ -24,6 +31,15 @@ export type DaySheet = {
   /** The time at the location when the sheet was read, `HH:mm`. */
   now: string;
   bookings: DayBooking[];
+};
+
+/** A location's numbers for a range, as the insights page shows them. */
+export type Insights = InsightsRange & {
+  /** Today at the location, for the range presets. */
+  today: string;
+  /** Why the URL's range wasn't used, or `null`. */
+  rangeError: string | null;
+  numbers: LocationInsights;
 };
 
 /*
@@ -72,4 +88,27 @@ export async function seatWalkIn(input: {
 }): Promise<SeatedWalkIn> {
   const member = await requireStaff();
   return addWalkIn(getDb(), { ...input, staffId: member.id });
+}
+
+/**
+ * A location's insights for the page's URL parameters: the last 28 days at
+ * the location unless `?from=` and `?to=` choose a valid range.
+ * Managers only.
+ *
+ * @throws {ManagersOnlyError} for a signed-in host.
+ */
+export async function getInsights(params: InsightsParams): Promise<Insights> {
+  await requireManager();
+  const locationId = parseInsightsLocation(params);
+  const db = getDb();
+  const { date: today } = await localClock(db, locationId);
+  const { from, to, error } = parseInsightsRange(params, today);
+  return {
+    locationId,
+    from,
+    to,
+    today,
+    rangeError: error,
+    numbers: await getLocationInsights(db, { locationId, from, to }),
+  };
 }

@@ -83,12 +83,15 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://hearthwick:hearthwick@localhost:5432/hearthwick
-      # Test-only values: this database and account exist only in this job.
+      # Test-only values: this database and these accounts exist only in this job.
       BETTER_AUTH_SECRET: ci-only-secret-for-end-to-end-tests-0123456789
       BETTER_AUTH_URL: http://localhost:3200
       E2E_STAFF_NAME: Sam Host
       E2E_STAFF_EMAIL: sam.host@example.com
       E2E_STAFF_PASSWORD: ci-only-staff-password
+      E2E_MANAGER_NAME: Morgan Manager
+      E2E_MANAGER_EMAIL: morgan.manager@example.com
+      E2E_MANAGER_PASSWORD: ci-only-manager-password
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -100,6 +103,10 @@ jobs:
         run: pnpm staff:create --name "$E2E_STAFF_NAME" --email "$E2E_STAFF_EMAIL" --role host
         env:
           STAFF_PASSWORD: ${{ env.E2E_STAFF_PASSWORD }}
+      - name: Create the manager account the insights tests sign in with
+        run: pnpm staff:create --name "$E2E_MANAGER_NAME" --email "$E2E_MANAGER_EMAIL" --role manager
+        env:
+          STAFF_PASSWORD: ${{ env.E2E_MANAGER_PASSWORD }}
       - run: pnpm build
       # The tests run headless, so Chromium's headless shell is all they
       # need. GitHub's Ubuntu image already has the system libraries it

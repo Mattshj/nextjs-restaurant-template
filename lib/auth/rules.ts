@@ -24,3 +24,17 @@ export const INVALID_CREDENTIALS_MESSAGE =
 export const SIGN_IN_MISSING_MESSAGE = "Enter your email and password.";
 export const TOO_MANY_SIGN_IN_ATTEMPTS_MESSAGE =
   "Too many sign-in attempts. Please wait 15 minutes and try again.";
+
+/** Where managers see covers, no-shows and busy times. */
+export const INSIGHTS_PATH = "/host/insights";
+
+export const MANAGERS_ONLY_MESSAGE = "Insights are for managers only.";
+
+/**
+ * A signed-in member of staff asked for something only managers may see.
+ * Pages check the role first and show a "Managers only" page; this is the
+ * data layer's own check, for whoever calls it.
+ */
+export class ManagersOnlyError extends Error {
+  override name = "ManagersOnlyError";
+}
