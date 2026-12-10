@@ -1,6 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { formatReference } from "@/lib/booking";
 import { createMemoryMailer } from "@/lib/email/mailer";
 import { connectTestDb, truncateAll } from "@/tests/integration/db";
 
@@ -194,7 +195,12 @@ describe("queueDueReminders", () => {
   });
 
   it("is sent like any other booking email", async () => {
-    await booking("2026-12-05", "11:00");
+    const id = await booking("2026-12-05", "11:00");
+    const [{ reference }] = await db
+      .select({ reference: bookings.reference })
+      .from(bookings)
+      .where(eq(bookings.id, id));
+    expect(reference).not.toBeNull();
     await queueDueReminders(db, { now: NOW });
     const mailer = createMemoryMailer();
 
@@ -208,7 +214,9 @@ describe("queueDueReminders", () => {
     expect(mailer.sent[0].subject).toMatch(
       /^Reminder: Hearthwick .+, Saturday 5 December 2026, 11:00 am$/,
     );
-    expect(mailer.sent[0].text).toContain("HW-REF001");
+    expect(mailer.sent[0].text).toContain(
+      `Reference:  ${formatReference(reference ?? "")}`,
+    );
     expect(
       await db
         .select()
