@@ -9,7 +9,11 @@ import type { StaffRole } from "@/lib/db/schema";
 import { getSiteUrl } from "@/lib/seo";
 
 import { createStaffAuth, type StaffAuth } from "./config";
-import { STAFF_SIGN_IN_PATH } from "./rules";
+import {
+  MANAGERS_ONLY_MESSAGE,
+  ManagersOnlyError,
+  STAFF_SIGN_IN_PATH,
+} from "./rules";
 import type { StaffMember } from "./staff-accounts";
 
 let auth: StaffAuth | undefined;
@@ -52,5 +56,22 @@ export const getCurrentStaff = cache(async (): Promise<StaffMember | null> => {
 export async function requireStaff(): Promise<StaffMember> {
   const member = await getCurrentStaff();
   if (!member) redirect(STAFF_SIGN_IN_PATH);
+  return member;
+}
+
+/**
+ * The signed-in manager. Anyone signed out is sent to sign in, as by
+ * {@link requireStaff}; a host gets {@link ManagersOnlyError}, not a
+ * redirect, since signing in again wouldn't help. Every manager-only data
+ * function and Server Action calls this itself; pages check
+ * `member.role` first, to show a "Managers only" page instead.
+ *
+ * @throws {ManagersOnlyError} for a signed-in host.
+ */
+export async function requireManager(): Promise<StaffMember> {
+  const member = await requireStaff();
+  if (member.role !== "manager") {
+    throw new ManagersOnlyError(MANAGERS_ONLY_MESSAGE);
+  }
   return member;
 }

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,7 @@ import { DaySheet } from "@/features/host/day-sheet";
 import { WalkInForm } from "@/features/host/walk-in-form";
 import { signOutAction } from "@/features/staff/actions";
 import { requireStaff } from "@/lib/auth";
+import { INSIGHTS_PATH } from "@/lib/auth/rules";
 import { getDaySheet } from "@/lib/host";
 
 export const metadata: Metadata = {
@@ -19,7 +21,8 @@ const roleNames = { host: "Host", manager: "Manager" } as const;
 /**
  * The host dashboard: a location's bookings for a day, chosen with
  * `?location=` and `?date=` (today at the location by default). On today's
- * sheet, hosts also mark arrivals and seat walk-ins. The heading
+ * sheet, hosts also mark arrivals and seat walk-ins. Managers also get a
+ * link to insights. The heading
  * is in the static shell; the rest depends on who is signed in and on the
  * URL, so it streams in behind `<Suspense>`. Anyone not signed in is sent
  * to `/staff/sign-in`.
@@ -58,11 +61,19 @@ async function Dashboard({
             · {roleNames[member.role]}
           </span>
         </p>
-        <form action={signOutAction}>
-          <Button type="submit" variant="outline">
-            Sign out
-          </Button>
-        </form>
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Insights are for managers; hosts aren't offered the link. */}
+          {member.role === "manager" && (
+            <Button asChild variant="outline">
+              <Link href={INSIGHTS_PATH}>Insights</Link>
+            </Button>
+          )}
+          <form action={signOutAction}>
+            <Button type="submit" variant="outline">
+              Sign out
+            </Button>
+          </form>
+        </div>
       </div>
       <div className="rounded-banner surface-dark p-6 md:p-8">
         <DayNav

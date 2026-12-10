@@ -227,3 +227,100 @@ test.describe("guest profiles", () => {
     await expect(page.getByText("This page could not be found.")).toBeVisible();
   });
 });
+
+/** The manager account CI creates alongside the host's. */
+const manager = {
+  email: process.env.E2E_MANAGER_EMAIL ?? "",
+  password: process.env.E2E_MANAGER_PASSWORD ?? "",
+  name: process.env.E2E_MANAGER_NAME ?? "",
+};
+
+test.describe("manager insights", () => {
+  test("a host isn't offered insights, and is refused them", async ({
+    page,
+  }) => {
+    needsAccount();
+    await page.goto("/staff/sign-in");
+    await signIn(page, account.email, account.password);
+    await expect(page).toHaveURL(/\/host$/);
+    const main = page.getByRole("main");
+    await expect(main.getByText(`Signed in as ${account.name}`)).toBeVisible();
+    await expect(main.getByRole("link", { name: "Insights" })).toHaveCount(0);
+
+    await page.goto("/host/insights");
+
+    await expect(
+      main.getByRole("heading", { level: 2, name: "Managers only" }),
+    ).toBeVisible();
+    await expect(main.getByText("Covers", { exact: true })).toHaveCount(0);
+    await main.getByRole("link", { name: "Back to the day sheet" }).click();
+    await expect(page).toHaveURL(/\/host$/);
+  });
+
+  test("a manager sees a location's insights and picks the range", async ({
+    page,
+  }) => {
+    test.skip(
+      !manager.email,
+      "Needs a manager account in PostgreSQL (see CI).",
+    );
+    await page.goto("/staff/sign-in");
+    await signIn(page, manager.email, manager.password);
+    await expect(page).toHaveURL(/\/host$/);
+    const main = page.getByRole("main");
+
+    await main.getByRole("link", { name: "Insights" }).click();
+    await expect(page).toHaveURL(/\/host\/insights$/);
+    // The last 28 days at Downtown, by default.
+    await expect(
+      main.getByRole("heading", { level: 2, name: /^Downtown · / }),
+    ).toBeVisible();
+    for (const label of [
+      "Covers",
+      "Bookings",
+      "Walk-ins",
+      "No-show rate",
+      "Cancellation rate",
+      "Median lead time",
+    ]) {
+      await expect(
+        main.getByRole("term").getByText(label, { exact: true }),
+      ).toBeVisible();
+    }
+    for (const chart of [
+      "Covers per day",
+      "Parties by day of the week",
+      "Parties by start time",
+    ]) {
+      await expect(main.getByRole("region", { name: chart })).toBeVisible();
+    }
+
+    // Another location keeps the range; a preset keeps the location.
+    await main
+      .getByRole("navigation", { name: "Locations" })
+      .getByRole("link", { name: "Old Town" })
+      .click();
+    await expect(page).toHaveURL(/\?location=old-town&from=.+&to=.+$/);
+    await expect(
+      main.getByRole("heading", { level: 2, name: /^Old Town · / }),
+    ).toBeVisible();
+    await main
+      .getByRole("navigation", { name: "Ranges" })
+      .getByRole("link", { name: "Last 7 days" })
+      .click();
+    await expect(
+      main
+        .getByRole("navigation", { name: "Ranges" })
+        .getByRole("link", { name: "Last 7 days" }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(page).toHaveURL(/location=old-town/);
+
+    // A backwards range is refused, saying why.
+    await page.goto(
+      "/host/insights?location=old-town&from=2026-02-02&to=2026-02-01",
+    );
+    await expect(main.getByRole("alert")).toHaveText(
+      "The start date must be on or before the end date. Showing the last 28 days instead.",
+    );
+  });
+});
