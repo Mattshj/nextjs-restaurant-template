@@ -19,6 +19,7 @@ import {
   assertValidRequest,
   generateReference,
   minutesOfDay,
+  orderAccountBookings,
   parseIsoDate,
   toIsoDate,
 } from "@/lib/booking";
@@ -220,6 +221,16 @@ export function createMockBookingService({
     return toManaged(findOwned(lookup));
   }
 
+  async function listBookingsForEmail(
+    email: string,
+  ): Promise<ManagedBooking[]> {
+    await wait(delayMs);
+    const owned = [...confirmed.values()].filter(
+      (booking) => booking.email.toLowerCase() === email.toLowerCase(),
+    );
+    return orderAccountBookings(owned.map(toManaged));
+  }
+
   async function getTimesForChange(
     lookup: BookingLookup,
     search: Pick<BookingChange, "date" | "partySize">,
@@ -268,6 +279,7 @@ export function createMockBookingService({
     releaseHold,
     confirmBooking,
     findBooking,
+    listBookingsForEmail,
     getTimesForChange,
     changeBooking,
     cancelBooking,

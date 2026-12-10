@@ -16,6 +16,7 @@ import {
 } from "@/lib/booking";
 import { locations } from "@/lib/data/locations";
 import type {
+  BookingChangeService,
   BookingLookup,
   ManageBookingService,
   ManagedBooking,
@@ -230,16 +231,16 @@ function BookingSummary({
 /**
  * Asks before cancelling, since a cancelled booking can't be restored and
  * its table may be taken straight away. Focus moves to the question so it
- * is read out first.
+ * is read out first. Also used on a guest's account page.
  */
-function CancelConfirmation({
+export function CancelConfirmation({
   lookup,
   service,
   onCancelled,
   onKeep,
 }: {
   lookup: BookingLookup;
-  service: ManageBookingService;
+  service: BookingChangeService;
   onCancelled: (booking: ManagedBooking) => void;
   onKeep: () => void;
 }) {

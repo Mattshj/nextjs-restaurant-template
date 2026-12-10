@@ -808,4 +808,85 @@ describe("managing a booking", () => {
       ).rejects.toThrow(BookingClosedError);
     });
   });
+
+  describe("listBookingsForEmail", () => {
+    const at = (time: string, locationId: LocationId = "old-town") => ({
+      locationId,
+      date: FRIDAY,
+      partySize: 2,
+      time,
+    });
+
+    it("lists a guest's bookings, upcoming soonest first, then past and cancelled latest first", async () => {
+      const early = await book(at("17:30"));
+      const late = await book(at("21:00"));
+      const soon = await book(at("19:00"));
+      const cancelled = await book(at("20:15", "riverside"));
+      await service.cancelBooking(cancelled.lookup);
+
+      // Friday 18:30 in Toronto: 17:30 has started, 19:00 hasn't.
+      const listed = await serviceAt(
+        new Date("2026-12-04T23:30:00Z"),
+      ).listBookingsForEmail(guest.email);
+
+      expect(
+        listed.map((booking) => [
+          booking.reference,
+          booking.status,
+          booking.canChange,
+        ]),
+      ).toEqual([
+        [soon.lookup.reference, "confirmed", true],
+        [late.lookup.reference, "confirmed", true],
+        [cancelled.lookup.reference, "cancelled", false],
+        [early.lookup.reference, "confirmed", false],
+      ]);
+      expect(listed[0]).toEqual({
+        reference: soon.lookup.reference,
+        status: "confirmed",
+        request: at("19:00"),
+        guestName: "Alex Doe",
+        canChange: true,
+      });
+    });
+
+    it("matches the email in any case", async () => {
+      const { lookup } = await book(largeParty);
+
+      for (const email of ["alex@example.com", "ALEX@EXAMPLE.COM"]) {
+        expect(
+          (await service.listBookingsForEmail(email)).map(
+            (booking) => booking.reference,
+          ),
+        ).toEqual([lookup.reference]);
+      }
+    });
+
+    it("never lists another email's bookings, or holds", async () => {
+      await book(largeParty);
+      // A live hold has no guest yet, so it's nobody's booking.
+      await service.holdTable(at("19:00"));
+      const other = await service.confirmBooking(
+        (await service.holdTable(at("21:00"))).id,
+        { ...guest, email: "someone@example.com" },
+      );
+
+      const listed = await service.listBookingsForEmail(guest.email);
+      expect(listed).toHaveLength(1);
+      expect(listed.map((booking) => booking.reference)).not.toContain(
+        other.reference,
+      );
+      expect(
+        await service.listBookingsForEmail("someone@example.com"),
+      ).toMatchObject([{ reference: other.reference }]);
+    });
+
+    it("lists nothing for an email without bookings", async () => {
+      await book(largeParty);
+
+      expect(await service.listBookingsForEmail("nobody@example.com")).toEqual(
+        [],
+      );
+    });
+  });
 });

@@ -17,8 +17,8 @@ import {
 } from "@/lib/booking";
 import { cn } from "@/lib/utils";
 import type {
+  BookingChangeService,
   BookingLookup,
-  ManageBookingService,
   ManagedBooking,
   TimeSlot,
 } from "@/lib/types";
@@ -27,7 +27,7 @@ type ChangeBookingFormProps = {
   lookup: BookingLookup;
   booking: ManagedBooking;
   locationName: string;
-  service: ManageBookingService;
+  service: BookingChangeService;
   onChanged: (booking: ManagedBooking) => void;
   onKeep: () => void;
 };

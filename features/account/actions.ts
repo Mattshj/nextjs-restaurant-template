@@ -4,7 +4,11 @@ import { APIError } from "better-auth/api";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { getGuestAuth } from "@/lib/accounts";
+import {
+  toActionResult,
+  type ActionResult,
+} from "@/features/booking/action-result";
+import { getGuestAuth, requireGuest, type Guest } from "@/lib/accounts";
 import {
   ACCOUNT_PATH,
   CHECK_INBOX_MESSAGE,
@@ -19,11 +23,21 @@ import {
   TOO_MANY_GUEST_SIGN_IN_ATTEMPTS_MESSAGE,
   validateNewGuest,
 } from "@/lib/accounts/rules";
+import {
+  TOO_MANY_MANAGE_ATTEMPTS_MESSAGE,
+  TooManyAttemptsError,
+  parseBookingChange,
+  parseBookingLookup,
+  parseChangeSearch,
+} from "@/lib/booking";
 import { getClientKey } from "@/lib/client-key";
 import {
   getAccountEmailRateLimiter,
+  getBookingService,
   getGuestSignInRateLimiter,
+  getManageRateLimiter,
 } from "@/lib/services";
+import type { BookingLookup, ManagedBooking, TimeSlot } from "@/lib/types";
 
 /*
  * Guest account Server Actions, used as form actions so every form works
@@ -207,4 +221,87 @@ export async function requestNewLinkAction(
 export async function guestSignOutAction(): Promise<void> {
   await getGuestAuth().api.signOut({ headers: await headers() });
   redirect("/");
+}
+
+/*
+ * Changing and cancelling from a guest's account. The lookup is the
+ * booking's reference and the signed-in guest's verified email, taken
+ * from the session and never from the browser, so a guest can only reach
+ * bookings made with their own email; anything else gets the manage
+ * page's "not found" answer. The booking rules and the manage rate limit
+ * apply exactly as on /manage-booking.
+ */
+
+/**
+ * Builds the signed-in guest's lookup for a booking, counts the attempt
+ * under the manage limit, then calls `run`. Call `requireGuest()` first,
+ * outside `toActionResult`, so a signed-out guest is redirected before
+ * anything else happens.
+ *
+ * @throws {TooManyAttemptsError} once the client is over the manage limit.
+ */
+async function withOwnBooking<T>(
+  guest: Guest,
+  reference: unknown,
+  run: (lookup: BookingLookup) => Promise<T>,
+): Promise<T> {
+  const lookup = parseBookingLookup({ reference, email: guest.email });
+  if (!(await getManageRateLimiter().consume(await getClientKey()))) {
+    throw new TooManyAttemptsError(TOO_MANY_MANAGE_ATTEMPTS_MESSAGE);
+  }
+  return run(lookup);
+}
+
+/**
+ * Open times for moving one of the guest's bookings.
+ *
+ * @param reference - untrusted; the booking's reference.
+ * @param search - untrusted; should have a `date` and a `partySize`.
+ */
+export async function findTimesForAccountChangeAction(
+  reference: unknown,
+  search: unknown,
+): Promise<ActionResult<TimeSlot[]>> {
+  const guest = await requireGuest();
+  return toActionResult(() => {
+    const parsed = parseChangeSearch(search);
+    return withOwnBooking(guest, reference, (lookup) =>
+      getBookingService().getTimesForChange(lookup, parsed),
+    );
+  });
+}
+
+/**
+ * Moves one of the guest's bookings to a new date, time or party size.
+ *
+ * @param reference - untrusted; the booking's reference.
+ * @param change - untrusted; should be a `BookingChange`.
+ */
+export async function changeAccountBookingAction(
+  reference: unknown,
+  change: unknown,
+): Promise<ActionResult<ManagedBooking>> {
+  const guest = await requireGuest();
+  return toActionResult(() => {
+    const parsed = parseBookingChange(change);
+    return withOwnBooking(guest, reference, (lookup) =>
+      getBookingService().changeBooking(lookup, parsed),
+    );
+  });
+}
+
+/**
+ * Cancels one of the guest's bookings.
+ *
+ * @param reference - untrusted; the booking's reference.
+ */
+export async function cancelAccountBookingAction(
+  reference: unknown,
+): Promise<ActionResult<ManagedBooking>> {
+  const guest = await requireGuest();
+  return toActionResult(() =>
+    withOwnBooking(guest, reference, (lookup) =>
+      getBookingService().cancelBooking(lookup),
+    ),
+  );
 }

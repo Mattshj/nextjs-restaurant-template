@@ -1,4 +1,4 @@
-import { test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { addDays, format, isSameMonth, startOfToday } from "date-fns";
 
 /**
@@ -14,14 +14,30 @@ export function bookingDay(offset: number) {
   return addDays(startOfToday(), 2 + project * 2 + offset);
 }
 
+/**
+ * Chooses `day` in the booking panel's calendar. The prerendered booking
+ * form is replaced once the page hydrates (by the form that reads
+ * `?location=`), which closes a calendar opened just before, so this tries
+ * again until the date is set.
+ */
 export async function chooseDate(page: Page, day: Date) {
-  const panel = page.locator("#book");
-  await panel.getByRole("button", { name: /^Date/ }).click();
-  if (!isSameMonth(day, startOfToday())) {
-    await page.getByRole("button", { name: "Go to the Next Month" }).click();
-  }
+  const trigger = page.locator("#book").getByRole("button", { name: /^Date/ });
   // Day buttons are named like "Friday, December 4th, 2026".
-  await page.getByRole("button", { name: format(day, "PPPP") }).click();
+  const dayButton = page.getByRole("button", { name: format(day, "PPPP") });
+  await expect(async () => {
+    if ((await trigger.getAttribute("aria-expanded")) !== "true") {
+      await trigger.click({ timeout: 1000 });
+    }
+    if (!isSameMonth(day, startOfToday()) && !(await dayButton.isVisible())) {
+      await page
+        .getByRole("button", { name: "Go to the Next Month" })
+        .click({ timeout: 1000 });
+    }
+    await dayButton.click({ timeout: 1000 });
+    await expect(trigger).toContainText(format(day, "EEE d MMM"), {
+      timeout: 1000,
+    });
+  }).toPass();
 }
 
 /**

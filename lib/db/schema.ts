@@ -191,6 +191,8 @@ export const bookings = pgTable(
       foreignColumns: [diningTables.id, diningTables.locationId],
     }),
     index("bookings_location_date_idx").on(table.locationId, table.serviceDate),
+    // A guest's account lists their bookings by email, in any case.
+    index("bookings_guest_email_idx").on(sql`lower(${table.guestEmail})`),
     // Counting a client's live holds only ever looks at held rows.
     index("bookings_holder_holds_idx")
       .on(table.holderKey)

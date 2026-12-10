@@ -128,6 +128,9 @@ export function createGuestAuth(
     },
     rateLimit: { enabled: false },
     telemetry: { enabled: false },
+    // Better Auth's info lines name the email of a duplicate sign-up, and
+    // guests' email addresses must never reach the logs.
+    logger: { level: "warn" },
     plugins: withNextCookies ? [nextCookies()] : [],
   });
 }
