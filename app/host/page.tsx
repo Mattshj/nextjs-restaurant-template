@@ -22,7 +22,7 @@ const roleNames = { host: "Host", manager: "Manager" } as const;
  * sheet, hosts also mark arrivals and seat walk-ins. The heading
  * is in the static shell; the rest depends on who is signed in and on the
  * URL, so it streams in behind `<Suspense>`. Anyone not signed in is sent
- * to `/sign-in`.
+ * to `/staff/sign-in`.
  */
 export default function HostPage({ searchParams }: PageProps<"/host">) {
   return (

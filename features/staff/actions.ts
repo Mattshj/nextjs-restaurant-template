@@ -8,6 +8,7 @@ import { getAuth } from "@/lib/auth";
 import {
   INVALID_CREDENTIALS_MESSAGE,
   SIGN_IN_MISSING_MESSAGE,
+  STAFF_SIGN_IN_PATH,
   TOO_MANY_SIGN_IN_ATTEMPTS_MESSAGE,
 } from "@/lib/auth/rules";
 import { getSignInRateLimiter } from "@/lib/services";
@@ -61,5 +62,5 @@ export async function signInAction(
 /** Ends this browser's staff session and returns to the sign-in page. */
 export async function signOutAction(): Promise<void> {
   await getAuth().api.signOut({ headers: await headers() });
-  redirect("/sign-in");
+  redirect(STAFF_SIGN_IN_PATH);
 }

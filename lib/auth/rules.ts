@@ -1,5 +1,8 @@
 /** Staff sign-in rules and messages, shared by the server and the UI. */
 
+/** Where staff sign in. `/sign-in` is for guests. */
+export const STAFF_SIGN_IN_PATH = "/staff/sign-in";
+
 /** Staff stay signed in for one long service, then sign in again. */
 export const STAFF_SESSION_HOURS = 12;
 

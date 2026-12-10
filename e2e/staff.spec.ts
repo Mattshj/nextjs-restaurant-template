@@ -33,7 +33,7 @@ test.describe("staff sign-in", () => {
   }) => {
     await page.goto("/host");
 
-    await expect(page).toHaveURL(/\/sign-in$/);
+    await expect(page).toHaveURL(/\/staff\/sign-in$/);
     await expect(
       page.getByRole("heading", { level: 1, name: "Staff sign in" }),
     ).toBeVisible();
@@ -42,16 +42,30 @@ test.describe("staff sign-in", () => {
   test("sign-in points guests to managing their booking instead", async ({
     page,
   }) => {
-    await page.goto("/sign-in");
+    await page.goto("/staff/sign-in");
 
     await expect(
       page.getByRole("main").getByRole("link", { name: "manage your booking" }),
     ).toHaveAttribute("href", "/manage-booking");
   });
 
+  test("the footer links to staff sign-in", async ({ page }) => {
+    await page.goto("/");
+
+    await page
+      .getByRole("navigation", { name: "Footer" })
+      .getByRole("link", { name: "Staff sign in" })
+      .click();
+
+    await expect(page).toHaveURL(/\/staff\/sign-in$/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Staff sign in" }),
+    ).toBeVisible();
+  });
+
   test("a wrong password is refused, keeping the email", async ({ page }) => {
     needsAccount();
-    await page.goto("/sign-in");
+    await page.goto("/staff/sign-in");
 
     await signIn(page, account.email, "not the password");
 
@@ -60,14 +74,14 @@ test.describe("staff sign-in", () => {
       "That email and password don't match a staff account.",
     );
     await expect(main.getByLabel("Email")).toHaveValue(account.email);
-    await expect(page).toHaveURL(/\/sign-in$/);
+    await expect(page).toHaveURL(/\/staff\/sign-in$/);
   });
 
   test("staff sign in to the dashboard and sign out again", async ({
     page,
   }) => {
     needsAccount();
-    await page.goto("/sign-in");
+    await page.goto("/staff/sign-in");
 
     await signIn(page, account.email, account.password);
 
@@ -94,10 +108,10 @@ test.describe("staff sign-in", () => {
     await expect(main.getByRole("link", { name: "Today" })).toBeVisible();
 
     await page.getByRole("button", { name: "Sign out" }).click();
-    await expect(page).toHaveURL(/\/sign-in$/);
+    await expect(page).toHaveURL(/\/staff\/sign-in$/);
 
     await page.goto("/host");
-    await expect(page).toHaveURL(/\/sign-in$/);
+    await expect(page).toHaveURL(/\/staff\/sign-in$/);
   });
 
   test("hosts seat a walk-in and remove it again", async ({
@@ -107,7 +121,7 @@ test.describe("staff sign-in", () => {
     // Each browser project runs this against the same database at once,
     // and a retry mustn't find the walk-in a failed attempt left behind.
     const name = `E2E ${testInfo.project.name} ${testInfo.retry}`;
-    await page.goto("/sign-in");
+    await page.goto("/staff/sign-in");
     await signIn(page, account.email, account.password);
     await expect(page).toHaveURL(/\/host$/);
 

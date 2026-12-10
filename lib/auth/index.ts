@@ -9,6 +9,7 @@ import type { StaffRole } from "@/lib/db/schema";
 import { getSiteUrl } from "@/lib/seo";
 
 import { createStaffAuth, type StaffAuth } from "./config";
+import { STAFF_SIGN_IN_PATH } from "./rules";
 import type { StaffMember } from "./staff-accounts";
 
 let auth: StaffAuth | undefined;
@@ -50,6 +51,6 @@ export const getCurrentStaff = cache(async (): Promise<StaffMember | null> => {
  */
 export async function requireStaff(): Promise<StaffMember> {
   const member = await getCurrentStaff();
-  if (!member) redirect("/sign-in");
+  if (!member) redirect(STAFF_SIGN_IN_PATH);
   return member;
 }

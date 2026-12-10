@@ -1,3 +1,4 @@
+import { STAFF_SIGN_IN_PATH } from "@/lib/auth/rules";
 import type { NavLink } from "@/lib/types";
 
 export const siteName = "Hearthwick";
@@ -18,7 +19,7 @@ export const mainNav = [
 
 export const signInLink = {
   label: "Sign in",
-  href: "/sign-in",
+  href: STAFF_SIGN_IN_PATH,
 } as const satisfies NavLink;
 
 export const footerNav = [
@@ -26,4 +27,5 @@ export const footerNav = [
   { label: "Careers", href: "/careers" },
   { label: "Gift cards", href: "/gift-cards" },
   { label: "Accessibility", href: "/accessibility" },
+  { label: "Staff sign in", href: STAFF_SIGN_IN_PATH },
 ] as const satisfies readonly NavLink[];
