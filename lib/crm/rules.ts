@@ -80,3 +80,61 @@ export function validateNoteBody(
   if (body.length > NOTE_MAX) return { error: NOTE_TOO_LONG_MESSAGE };
   return { body };
 }
+
+/** An English ordinal, e.g. 1 → "1st", 2 → "2nd", 11 → "11th", 23 → "23rd". */
+export function ordinal(n: number): string {
+  const lastTwo = n % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) return `${n}th`;
+  const suffix = { 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th";
+  return `${n}${suffix}`;
+}
+
+/** Tags a host should act on before seating the guest. */
+const ALERT_TAGS: readonly GuestTag[] = [
+  "do_not_book",
+  "allergy",
+  "accessibility",
+];
+
+/** A badge on the day sheet; `alert` ones need a host's attention. */
+export type GuestBadge = { label: string; tone: "alert" | "warning" | "info" };
+
+/**
+ * What the day sheet says about a guest beside their name: their tags
+ * (those to act on first), which visit this is, and past no-shows.
+ *
+ * @param guest - from their profile: tags, and bookings before this one
+ *   that were seated or no-shows.
+ */
+export function guestBadges(guest: {
+  tags: readonly GuestTag[];
+  visitsBefore: number;
+  noShowsBefore: number;
+}): GuestBadge[] {
+  const alerts = guest.tags.filter((tag) => ALERT_TAGS.includes(tag));
+  const others = guest.tags.filter((tag) => !ALERT_TAGS.includes(tag));
+  const badges: GuestBadge[] = [
+    ...alerts.map((tag) => ({
+      label: GUEST_TAG_LABELS[tag],
+      tone: "alert" as const,
+    })),
+    ...others.map((tag) => ({
+      label: GUEST_TAG_LABELS[tag],
+      tone: "info" as const,
+    })),
+    {
+      label:
+        guest.visitsBefore === 0
+          ? "First visit"
+          : `${ordinal(guest.visitsBefore + 1)} visit`,
+      tone: "info",
+    },
+  ];
+  if (guest.noShowsBefore > 0) {
+    badges.push({
+      label: `${guest.noShowsBefore} past ${guest.noShowsBefore === 1 ? "no-show" : "no-shows"}`,
+      tone: "warning",
+    });
+  }
+  return badges;
+}

@@ -243,6 +243,12 @@ test.describe("guest profiles", () => {
       .click();
     await expect(main.getByText("No notes yet.")).toBeVisible();
 
+    // The day sheet now shows the tag beside the guest.
+    await page.goto(`/host?location=riverside&date=${date}`);
+    const row = main.getByRole("row", { name: /Robin Profile/ });
+    await expect(row.getByText("VIP", { exact: true })).toBeVisible();
+    await expect(row.getByText("First visit", { exact: true })).toBeVisible();
+
     await page.goto("/host/guests/0b5c6a3e-2f1d-4c8b-9e7a-1d2c3b4a5f60");
     await expect(page.getByText("This page could not be found.")).toBeVisible();
   });
