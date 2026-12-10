@@ -237,13 +237,33 @@ export const bookings = pgTable(
   ],
 );
 
-/** Why a guest is emailed about their booking. */
-export const emailKind = pgEnum("email_kind", [
+/** Emails about a booking; each row of these kinds names its booking. */
+export const bookingEmailKinds = [
   "booking_confirmed",
   "booking_changed",
   "booking_cancelled",
-]);
+] as const;
 
+/** Emails about a guest account; they have no booking. */
+export const accountEmailKinds = [
+  "account_verification",
+  "account_exists",
+  "password_reset",
+] as const;
+
+export type BookingEmailKind = (typeof bookingEmailKinds)[number];
+export type AccountEmailKind = (typeof accountEmailKinds)[number];
+export type EmailKind = BookingEmailKind | AccountEmailKind;
+
+/**
+ * Which email an outbox row is. Replaced the booking-only `email_kind`
+ * type with a new type rather than `ALTER TYPE … ADD VALUE`, which
+ * PostgreSQL can't use in the transaction that adds it.
+ */
+export const emailTemplate = pgEnum("email_template", [
+  ...bookingEmailKinds,
+  ...accountEmailKinds,
+]);
 /** Where an email is in the outbox: waiting, sent, or given up on. */
 export const emailStatus = pgEnum("email_status", [
   "pending",
@@ -267,23 +287,52 @@ export type BookingEmailDetails = {
 };
 
 /**
- * Transactional outbox for guest emails (lib/db/outbox.ts). A row is
- * written in the same transaction as the booking change it reports, so a
- * change is never made without its email queued, nor an email queued for
- * a change that rolled back. The background worker sends due rows; see
- * docs/architecture/c4.md.
+ * What an account email needs: who it greets and, for verification and
+ * password reset, the link with its token. The link is set to `null` once
+ * the email is sent or given up on, so the database keeps no live token;
+ * `account_exists` has none, as its links carry no token.
+ */
+export type AccountEmailDetails = {
+  name: string;
+  url: string | null;
+};
+
+/** An email's kind with the details it is written from. */
+export type BookingEmail = {
+  kind: BookingEmailKind;
+  details: BookingEmailDetails;
+};
+export type AccountEmail = {
+  kind: AccountEmailKind;
+  details: AccountEmailDetails;
+};
+
+/** An outbox row's kind, booking and details, which go together. */
+export type OutboxEmailContent =
+  (BookingEmail & { bookingId: string }) | (AccountEmail & { bookingId: null });
+
+/**
+ * Transactional outbox for guest emails (lib/db/outbox.ts). A booking
+ * email is written in the same transaction as the booking change it
+ * reports, so a change is never made without its email queued, nor an
+ * email queued for a change that rolled back. Account emails (verifying
+ * an email, password resets) have no booking. The background worker
+ * sends due rows; see docs/architecture/c4.md.
  */
 export const emailOutbox = pgTable(
   "email_outbox",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    kind: emailKind("kind").notNull(),
-    bookingId: uuid("booking_id")
-      .notNull()
-      .references(() => bookings.id, { onDelete: "cascade" }),
+    kind: emailTemplate("kind").notNull(),
+    /** Set for booking emails only (`email_outbox_booking_kind`). */
+    bookingId: uuid("booking_id").references(() => bookings.id, {
+      onDelete: "cascade",
+    }),
     /** The guest's address when the email was queued. */
     recipient: text("recipient").notNull(),
-    details: jsonb("details").$type<BookingEmailDetails>().notNull(),
+    details: jsonb("details")
+      .$type<BookingEmailDetails | AccountEmailDetails>()
+      .notNull(),
     status: emailStatus("status").notNull().default("pending"),
     /** Send attempts so far, counted when a worker claims the row. */
     attempts: smallint("attempts").notNull().default(0),
@@ -315,6 +364,13 @@ export const emailOutbox = pgTable(
       "email_outbox_sent_at",
       sql`(${table.status} = 'sent') = (${table.sentAt} is not null)`,
     ),
+    // Booking emails name their booking; account emails have none.
+    check(
+      "email_outbox_booking_kind",
+      sql`(${table.kind} in (${sql.raw(
+        bookingEmailKinds.map((kind) => `'${kind}'`).join(", "),
+      )})) = (${table.bookingId} is not null)`,
+    ),
   ],
 );
 
@@ -342,7 +398,15 @@ export type DiningTable = typeof diningTables.$inferSelect;
 export type ServiceTime = typeof serviceTimes.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export type NewBooking = typeof bookings.$inferInsert;
-export type OutboxEmail = typeof emailOutbox.$inferSelect;
+/**
+ * An outbox row, with its kind, booking and details typed together; the
+ * `email_outbox_booking_kind` check keeps them that way in the database.
+ */
+export type OutboxEmail = Omit<
+  typeof emailOutbox.$inferSelect,
+  keyof OutboxEmailContent
+> &
+  OutboxEmailContent;
 
 /*
  * Staff accounts, used by Better Auth (lib/auth/server.ts) through its

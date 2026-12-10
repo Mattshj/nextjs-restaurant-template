@@ -9,19 +9,22 @@ import {
   sql,
 } from "drizzle-orm";
 
-import {
-  renderBookingEmail,
-  type BookingEmailKind,
-} from "@/lib/email/booking-emails";
 import type { Mailer } from "@/lib/email/mailer";
+import { isBookingEmail, renderEmail } from "@/lib/email/render";
 
 import type { Database } from "./client";
-import { emailOutbox, type BookingEmailDetails } from "./schema";
+import {
+  emailOutbox,
+  type AccountEmail,
+  type BookingEmail,
+  type OutboxEmail,
+} from "./schema";
 import type { Transaction } from "./seating";
 
 /*
  * The email outbox: booking changes queue emails here, in their own
- * transaction, and the background worker (scripts/worker.mts) sends them.
+ * transaction, as does the account flow, and the background worker
+ * (scripts/worker.mts) sends them.
  * Delivery is at least once: a worker can die after the provider accepted
  * an email but before it was marked sent, and the row is then sent again.
  * Each send carries the row's id as an idempotency key, so a provider
@@ -52,14 +55,31 @@ export function retryDelaySeconds(attempts: number): number {
  */
 export async function enqueueBookingEmail(
   tx: Transaction | Database,
-  email: {
-    kind: BookingEmailKind;
-    bookingId: string;
-    recipient: string;
-    details: BookingEmailDetails;
-  },
+  email: BookingEmail & { bookingId: string; recipient: string },
 ): Promise<void> {
   await tx.insert(emailOutbox).values(email);
+}
+
+/**
+ * Queues an email about a guest account: verifying an email address,
+ * "you already have an account", or a password reset. The link it carries
+ * stays in the row until the email is sent or given up on.
+ */
+export async function enqueueAccountEmail(
+  db: Transaction | Database,
+  email: AccountEmail & { recipient: string },
+): Promise<void> {
+  await db.insert(emailOutbox).values(email);
+}
+
+/**
+ * What to change in a row's details once its email is sent or given up on:
+ * an account email's link holds a live token, so it goes.
+ */
+function withoutLink(email: BookingEmail | AccountEmail) {
+  return isBookingEmail(email)
+    ? {}
+    : { details: { ...email.details, url: null } };
 }
 
 /** What one pass of {@link sendDueEmails} did. */
@@ -102,7 +122,9 @@ export async function sendDueEmails(
       .for("update", { skipLocked: true }),
   );
 
-  const claimed = await db
+  // The cast pairs each kind with its details and booking, as the
+  // email_outbox_booking_kind check does in the database.
+  const claimed = (await db
     .with(due)
     .update(emailOutbox)
     .set({
@@ -111,7 +133,7 @@ export async function sendDueEmails(
     })
     .from(due)
     .where(eq(emailOutbox.id, due.id))
-    .returning(getTableColumns(emailOutbox));
+    .returning(getTableColumns(emailOutbox))) as OutboxEmail[];
 
   const pass: OutboxPass = { sent: 0, retrying: 0, failed: 0 };
   for (const email of claimed) {
@@ -119,7 +141,7 @@ export async function sendDueEmails(
       await mailer.send({
         to: email.recipient,
         idempotencyKey: email.id,
-        ...renderBookingEmail(email.kind, email.details, siteUrl),
+        ...renderEmail(email, siteUrl),
       });
       await db
         .update(emailOutbox)
@@ -128,6 +150,7 @@ export async function sendDueEmails(
           sentAt: now(),
           lockedUntil: null,
           lastError: null,
+          ...withoutLink(email),
         })
         .where(eq(emailOutbox.id, email.id));
       pass.sent++;
@@ -145,6 +168,7 @@ export async function sendDueEmails(
           ),
           lockedUntil: null,
           lastError,
+          ...(giveUp ? withoutLink(email) : {}),
         })
         .where(eq(emailOutbox.id, email.id));
       if (giveUp) pass.failed++;

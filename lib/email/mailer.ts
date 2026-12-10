@@ -10,6 +10,9 @@ export type EmailMessage = {
   idempotencyKey: string;
 };
 
+/** What an email says: its subject and plain-text body. */
+export type EmailContent = Pick<EmailMessage, "subject" | "text">;
+
 /**
  * Sends email. The worker only knows this interface, so a provider (or a
  * test double) can be swapped in without touching the outbox.

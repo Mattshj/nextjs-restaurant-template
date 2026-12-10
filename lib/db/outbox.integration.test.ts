@@ -4,13 +4,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createMemoryMailer } from "@/lib/email/mailer";
 import { connectTestDb, truncateAll } from "@/tests/integration/db";
 
+import { violates } from "./errors";
 import {
   EMAIL_LEASE_SECONDS,
   MAX_EMAIL_ATTEMPTS,
+  enqueueAccountEmail,
   enqueueBookingEmail,
   sendDueEmails,
 } from "./outbox";
-import { bookings, diningTables, emailOutbox } from "./schema";
+import {
+  bookings,
+  diningTables,
+  emailOutbox,
+  type AccountEmailKind,
+} from "./schema";
 import { seed } from "./seed";
 
 const { db, close } = connectTestDb();
@@ -50,6 +57,21 @@ beforeEach(async () => {
   await db.delete(emailOutbox);
 });
 
+const bookingDetails = {
+  reference: "7K3Q9P",
+  guestName: "Alex Doe",
+  locationId: "downtown",
+  date: "2026-12-04",
+  time: "19:00",
+  partySize: 2,
+};
+const verifyUrl = "https://hearthwick.example/verify-email?token=verify-me";
+const resetUrl = "https://hearthwick.example/reset-password?token=reset-me";
+
+const CHECK_VIOLATION = "23514";
+const breaksBookingKindCheck = (error: unknown) =>
+  violates(error, CHECK_VIOLATION, "email_outbox_booking_kind");
+
 /** Queues `count` confirmation emails, due at `due`. */
 async function queue(count = 1, due = T0) {
   for (let i = 0; i < count; i++) {
@@ -57,14 +79,7 @@ async function queue(count = 1, due = T0) {
       kind: "booking_confirmed",
       bookingId,
       recipient: `guest${i}@example.com`,
-      details: {
-        reference: "7K3Q9P",
-        guestName: "Alex Doe",
-        locationId: "downtown",
-        date: "2026-12-04",
-        time: "19:00",
-        partySize: 2,
-      },
+      details: bookingDetails,
     });
   }
   await db.update(emailOutbox).set({ nextAttemptAt: due });
@@ -264,5 +279,137 @@ describe("email_outbox constraints", () => {
     await expect(
       db.update(emailOutbox).set({ attempts: -1 }),
     ).rejects.toThrow();
+  });
+
+  it("needs a booking for a booking email", async () => {
+    await expect(
+      db.insert(emailOutbox).values({
+        kind: "booking_confirmed",
+        recipient: "guest@example.com",
+        details: bookingDetails,
+      }),
+    ).rejects.toSatisfy(breaksBookingKindCheck);
+  });
+
+  it("refuses a booking on an account email", async () => {
+    await expect(
+      db.insert(emailOutbox).values({
+        kind: "account_verification",
+        bookingId,
+        recipient: "guest@example.com",
+        details: { name: "Alex Doe", url: verifyUrl },
+      }),
+    ).rejects.toSatisfy(breaksBookingKindCheck);
+  });
+});
+
+describe("account emails", () => {
+  /** Queues one account email, due at T0. */
+  async function queueAccount(
+    kind: AccountEmailKind = "account_verification",
+    url: string | null = verifyUrl,
+  ) {
+    await enqueueAccountEmail(db, {
+      kind,
+      recipient: "guest@example.com",
+      details: { name: "Alex Doe", url },
+    });
+    await db.update(emailOutbox).set({ nextAttemptAt: T0 });
+  }
+
+  it("are queued without a booking", async () => {
+    await queueAccount();
+
+    expect((await rows())[0]).toMatchObject({
+      kind: "account_verification",
+      bookingId: null,
+      status: "pending",
+      details: { name: "Alex Doe", url: verifyUrl },
+    });
+  });
+
+  it("are sent with their link, which is then removed", async () => {
+    await queueAccount();
+    const mailer = createMemoryMailer();
+
+    expect(
+      await sendDueEmails(db, mailer, { siteUrl, now: () => at(1) }),
+    ).toEqual({ sent: 1, retrying: 0, failed: 0 });
+
+    expect(mailer.sent[0]).toMatchObject({
+      to: "guest@example.com",
+      subject: "Confirm your email for Hearthwick",
+      text: expect.stringContaining(verifyUrl),
+    });
+    expect((await rows())[0]).toMatchObject({
+      status: "sent",
+      details: { name: "Alex Doe", url: null },
+    });
+  });
+
+  it("keep their link while a failed send will be retried", async () => {
+    await queueAccount("password_reset", resetUrl);
+    const mailer = createMemoryMailer();
+    mailer.failWith = new Error("Provider down");
+
+    await sendDueEmails(db, mailer, { siteUrl, now: () => at(1) });
+
+    expect((await rows())[0]).toMatchObject({
+      status: "pending",
+      details: { name: "Alex Doe", url: resetUrl },
+    });
+
+    mailer.failWith = null;
+    await sendDueEmails(db, mailer, { siteUrl, now: () => at(60) });
+    expect(mailer.sent[0].text).toContain(resetUrl);
+    expect((await rows())[0].details).toEqual({ name: "Alex Doe", url: null });
+  });
+
+  it("lose their link once given up on", async () => {
+    await queueAccount("password_reset", resetUrl);
+    const mailer = createMemoryMailer();
+    mailer.failWith = new Error("Mailbox does not exist");
+
+    for (let attempt = 1; attempt <= MAX_EMAIL_ATTEMPTS; attempt++) {
+      await sendDueEmails(db, mailer, {
+        siteUrl,
+        now: () => at(attempt * 24 * 60 * 60),
+      });
+    }
+
+    expect((await rows())[0]).toMatchObject({
+      status: "failed",
+      details: { name: "Alex Doe", url: null },
+    });
+  });
+
+  it("include the account-exists email, which has no link to remove", async () => {
+    await queueAccount("account_exists", null);
+    const mailer = createMemoryMailer();
+
+    await sendDueEmails(db, mailer, { siteUrl, now: () => at(1) });
+
+    expect(mailer.sent[0]).toMatchObject({
+      subject: "You already have a Hearthwick account",
+      text: expect.stringContaining("https://hearthwick.example/sign-in"),
+    });
+    expect((await rows())[0]).toMatchObject({
+      status: "sent",
+      details: { name: "Alex Doe", url: null },
+    });
+  });
+
+  it("leave booking emails' details as they were", async () => {
+    await queue();
+
+    await sendDueEmails(db, createMemoryMailer(), {
+      siteUrl,
+      now: () => at(1),
+    });
+
+    expect((await rows())[0]).toMatchObject({
+      status: "sent",
+      details: bookingDetails,
+    });
   });
 });

@@ -119,7 +119,7 @@ components/       Shared layout pieces (header, footer, section header)
 features/         Feature code: home sections, booking panel, manage booking, staff sign-in
 lib/              Types, content, booking rules and utilities
 lib/auth/         Staff authentication (Better Auth) and the staff data access layer
-lib/email/        Guest emails: their content and the mailer that sends them
+lib/email/        Guest emails (bookings and accounts): their content and the mailer that sends them
 lib/host/         Host dashboard data (staff only)
 lib/mock/         In-memory booking service, for unit tests and demos
 lib/db/           Database schema, client, seed data, booking service and email outbox
