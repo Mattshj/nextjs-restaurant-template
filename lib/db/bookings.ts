@@ -377,7 +377,9 @@ export function createDatabaseBookingService(
               locationId: bookings.locationId,
               date: bookings.serviceDate,
               time: bookings.startTime,
+              endTime: bookings.endTime,
               partySize: bookings.partySize,
+              timeZone: sql<string>`(select ${locations.timezone} from ${locations} where ${locations.id} = ${bookings.locationId})`,
             });
           if (!row) throw new HoldExpiredError(HOLD_EXPIRED_MESSAGE);
 
@@ -392,6 +394,10 @@ export function createDatabaseBookingService(
               time: row.time.slice(0, 5),
             },
             guestName: details.name,
+            seating: {
+              endTime: row.endTime.slice(0, 5),
+              timeZone: row.timeZone,
+            },
           };
           await enqueueBookingEmail(tx, {
             kind: "booking_confirmed",
@@ -443,6 +449,7 @@ export function createDatabaseBookingService(
         locationId: bookings.locationId,
         date: bookings.serviceDate,
         time: bookings.startTime,
+        endTime: bookings.endTime,
         partySize: bookings.partySize,
         guestName: bookings.guestName,
         guestEmail: bookings.guestEmail,
@@ -479,6 +486,7 @@ export function createDatabaseBookingService(
       },
       guestName: row.guestName ?? "",
       canChange: row.status === "confirmed" && !started,
+      seating: { endTime: row.endTime.slice(0, 5), timeZone: row.timezone },
     };
   }
 

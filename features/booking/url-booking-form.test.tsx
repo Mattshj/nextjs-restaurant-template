@@ -74,6 +74,30 @@ describe("UrlBookingForm", () => {
     ).toBeInTheDocument();
   });
 
+  it("starts with the URL's party size, and ignores an invalid one", () => {
+    search = "location=old-town&party=6";
+    const { unmount } = render(<UrlBookingForm />);
+
+    expect(screen.getByText("6 guests")).toBeInTheDocument();
+    unmount();
+
+    search = "party=40";
+    render(<UrlBookingForm />);
+    expect(screen.getByText("2 guests")).toBeInTheDocument();
+  });
+
+  it("keeps a party size the guest picks when the location changes", async () => {
+    search = "party=6";
+    const user = userEvent.setup();
+    render(<UrlBookingForm />);
+
+    await user.click(screen.getByRole("button", { name: "More guests" }));
+    await user.click(locationSelect());
+    await user.click(screen.getByRole("option", { name: "Riverside" }));
+
+    expect(screen.getByText("7 guests")).toBeInTheDocument();
+  });
+
   it("puts a chosen location in the URL", async () => {
     const user = userEvent.setup();
     render(<UrlBookingForm />);

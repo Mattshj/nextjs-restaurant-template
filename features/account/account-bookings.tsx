@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { AddToCalendar } from "@/features/booking/add-to-calendar";
 import { ChangeBookingForm } from "@/features/manage-booking/change-booking-form";
 import {
   BOOKING_CANCELLED_NOTICE,
@@ -20,7 +21,7 @@ import {
   parseIsoDate,
 } from "@/lib/booking";
 import { locations } from "@/lib/data/locations";
-import { bookingHref } from "@/lib/data/site";
+import { bookAgainHref, bookingHref } from "@/lib/data/site";
 import type { BookingChangeService, ManagedBooking } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -272,6 +273,26 @@ function BookingCard({
             onClick={() => onOpen("cancel")}
           >
             Cancel
+          </Button>
+          <AddToCalendar
+            booking={booking}
+            locationName={locationName}
+            variant="ghost"
+            size="lg"
+            aria-label={`Add booking ${reference} to your calendar`}
+          />
+        </div>
+      )}
+
+      {!upcoming && (
+        <div>
+          <Button asChild variant="outline" size="lg">
+            <Link
+              href={bookAgainHref(booking.request)}
+              aria-label={`Book again at ${locationName}`}
+            >
+              Book again
+            </Link>
           </Button>
         </div>
       )}

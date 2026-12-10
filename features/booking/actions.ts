@@ -1,5 +1,6 @@
 "use server";
 
+import { getCurrentGuest } from "@/lib/accounts";
 import { getBookingService, getHoldRateLimiter } from "@/lib/services";
 import {
   BookingRequestError,
@@ -10,7 +11,12 @@ import {
   parseHoldRequest,
 } from "@/lib/booking";
 import { getClientKey } from "@/lib/client-key";
-import type { ConfirmedBooking, TableHold, TimeSlot } from "@/lib/types";
+import type {
+  ConfirmedBooking,
+  SavedGuestDetails,
+  TableHold,
+  TimeSlot,
+} from "@/lib/types";
 
 import { toActionResult, type ActionResult } from "./action-result";
 
@@ -88,4 +94,15 @@ export async function confirmBookingAction(
     }
     return getBookingService().confirmBooking(holdId, guest);
   });
+}
+
+/**
+ * The signed-in guest's name, email and phone, to fill in the booking
+ * form's details step; `null` for anyone not signed in with a confirmed
+ * email. Only ever the session's own guest: it takes no arguments.
+ */
+export async function getSavedGuestDetailsAction(): Promise<SavedGuestDetails | null> {
+  const guest = await getCurrentGuest();
+  if (!guest?.emailVerified) return null;
+  return { name: guest.name, email: guest.email, phone: guest.phone ?? "" };
 }

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { format, isMonday } from "date-fns";
 import postgres from "postgres";
@@ -206,6 +208,7 @@ test.describe("guest accounts", () => {
     await page.goto("/?location=old-town#book");
     const panel = page.locator("#book");
     await chooseDate(page, day);
+    await panel.getByRole("button", { name: "More guests" }).click();
     await panel.getByRole("button", { name: "Find a table" }).click();
     await panel.getByRole("radio").first().click();
     const details = panel.getByRole("form", { name: "Your details" });
@@ -245,6 +248,20 @@ test.describe("guest accounts", () => {
     await expect(booking.getByText(reference, { exact: true })).toBeVisible();
     await expect(booking.getByText("Confirmed", { exact: true })).toBeVisible();
 
+    const download = page.waitForEvent("download");
+    await booking
+      .getByRole("button", {
+        name: `Add booking ${reference} to your calendar`,
+      })
+      .click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe(
+      `hearthwick-${reference.slice(3).toLowerCase()}.ics`,
+    );
+    const calendar = readFileSync(await file.path(), "utf8");
+    expect(calendar).toMatch(/^BEGIN:VCALENDAR\r\n/);
+    expect(calendar).toContain("SUMMARY:Table at Hearthwick Old Town");
+
     await booking
       .getByRole("button", { name: `Cancel booking ${reference}` })
       .click();
@@ -266,6 +283,20 @@ test.describe("guest accounts", () => {
         .getByRole("region", { name: "Past and cancelled" })
         .getByText("Cancelled", { exact: true }),
     ).toBeVisible();
+
+    // "Book again" opens the form with the same place and party, and the
+    // signed-in guest's details are filled in.
+    await main.getByRole("link", { name: "Book again at Old Town" }).click();
+    await expect(page).toHaveURL(/\/\?location=old-town&party=3#book$/);
+    await expect(panel.getByRole("combobox", { name: "Location" })).toHaveText(
+      "Old Town",
+    );
+    await expect(panel.getByText("3 guests", { exact: true })).toBeVisible();
+    await chooseDate(page, day);
+    await panel.getByRole("button", { name: "Find a table" }).click();
+    await panel.getByRole("radio").first().click();
+    await expect(details.getByLabel("Name")).toHaveValue("Alex Doe");
+    await expect(details.getByLabel("Email")).toHaveValue(email);
   });
 });
 

@@ -24,6 +24,7 @@ import {
   parseHoldRequest,
   parseIsoDate,
   parseLocationId,
+  parsePartySize,
   toIsoDate,
   orderAccountBookings,
   zonedNow,
@@ -450,6 +451,7 @@ describe("orderAccountBookings", () => {
     request: { locationId: "downtown", date, time, partySize: 2 },
     guestName: "Alex Doe",
     canChange,
+    seating: { endTime: "21:00", timeZone: "Europe/London" },
   });
 
   it("puts upcoming bookings first, soonest first, then the rest latest first", () => {
@@ -479,5 +481,19 @@ describe("orderAccountBookings", () => {
     orderAccountBookings(list);
 
     expect(list.map((item) => item.reference)).toEqual(["B", "A"]);
+  });
+});
+
+describe("parsePartySize", () => {
+  it("accepts whole numbers the online booking takes", () => {
+    expect(parsePartySize("1")).toBe(1);
+    expect(parsePartySize(" 12 ")).toBe(12);
+    expect(parsePartySize(4)).toBe(4);
+  });
+
+  it("rejects anything else", () => {
+    for (const value of ["0", "13", "2.5", "-2", "2e1", "", "two", null, {}]) {
+      expect(parsePartySize(value)).toBeNull();
+    }
   });
 });

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { expect, test } from "@playwright/test";
 import { format } from "date-fns";
 
@@ -61,6 +63,26 @@ test.describe("booking a table", () => {
       panel.getByText(format(day, "EEEE d MMMM yyyy")),
     ).toBeVisible();
     await expect(panel.getByText(label, { exact: true })).toBeVisible();
+
+    const download = page.waitForEvent("download");
+    await panel.getByRole("button", { name: "Add to calendar" }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(
+      /^hearthwick-[2-9a-hj-np-z]{6}\.ics$/,
+    );
+    const calendar = readFileSync(await file.path(), "utf8");
+    expect(calendar).toMatch(/^BEGIN:VCALENDAR\r\n/);
+    expect(calendar).toContain("SUMMARY:Table at Hearthwick Riverside");
+  });
+
+  test("a link can preset the location and party size", async ({ page }) => {
+    await page.goto("/?location=old-town&party=6#book");
+    const panel = page.locator("#book");
+
+    await expect(panel.getByRole("combobox", { name: "Location" })).toHaveText(
+      "Old Town",
+    );
+    await expect(panel.getByText("6 guests", { exact: true })).toBeVisible();
   });
 
   test("a location's Book link preselects it", async ({ page }) => {

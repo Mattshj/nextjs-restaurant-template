@@ -13,6 +13,8 @@ import {
 } from "@/lib/booking";
 import type { ConfirmedBooking } from "@/lib/types";
 
+import { AddToCalendar } from "./add-to-calendar";
+
 type BookingConfirmationProps = {
   booking: ConfirmedBooking;
   locationName: string;
@@ -84,6 +86,7 @@ export function BookingConfirmation({
             Manage this booking
           </Link>
         </Button>
+        <AddToCalendar booking={booking} locationName={locationName} />
         <Button type="button" variant="ghost" onClick={onBookAnother}>
           Book another table
         </Button>

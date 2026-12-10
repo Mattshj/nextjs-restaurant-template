@@ -65,6 +65,9 @@ export type GuestDetails = {
   notes: string;
 };
 
+/** What a signed-in guest's account fills in on the booking form. */
+export type SavedGuestDetails = Pick<GuestDetails, "name" | "email" | "phone">;
+
 /** A message for each invalid guest detail; valid fields are absent. */
 export type GuestDetailsErrors = Partial<Record<keyof GuestDetails, string>>;
 
@@ -75,7 +78,15 @@ export type ConfirmedBooking = {
   reference: string;
   request: HoldRequest;
   guestName: string;
+  /**
+   * When the seating ends (`HH:mm`) and the location's IANA timezone, so a
+   * calendar file can say exactly when the table is the guest's.
+   */
+  seating: BookingSeating;
 };
+
+/** When a booking's seating ends, and where in the world it is. */
+export type BookingSeating = { endTime: string; timeZone: string };
 
 /**
  * What a guest gives to find their booking: proof of ownership until
@@ -95,6 +106,11 @@ export type ManagedBooking = {
   guestName: string;
   /** Whether it can still be changed or cancelled online: confirmed and not yet started. */
   canChange: boolean;
+  /**
+   * When the seating ends (`HH:mm`) and the location's IANA timezone, so a
+   * calendar file can say exactly when the table is the guest's.
+   */
+  seating: BookingSeating;
 };
 
 /** A new date, time and party size for a booking, at the same location. */

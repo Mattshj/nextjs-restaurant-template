@@ -8,6 +8,24 @@ export const siteName = "Hearthwick";
 export const bookingHref = "/#book";
 
 /**
+ * The booking panel with a past booking's location and party size chosen,
+ * for "Book again".
+ */
+export function bookAgainHref({
+  locationId,
+  partySize,
+}: {
+  locationId: string;
+  partySize: number;
+}): string {
+  const params = new URLSearchParams({
+    location: locationId,
+    party: String(partySize),
+  });
+  return `/?${params.toString()}#book`;
+}
+
+/**
  * Main navigation. Items with a homepage section link to it; the rest point
  * at routes that will be built in later issues.
  */
