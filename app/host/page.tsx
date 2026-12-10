@@ -9,6 +9,7 @@ import { WalkInForm } from "@/features/host/walk-in-form";
 import { signOutAction } from "@/features/staff/actions";
 import { requireStaff } from "@/lib/auth";
 import { INSIGHTS_PATH } from "@/lib/auth/rules";
+import { GUEST_DIRECTORY_PATH } from "@/lib/crm/rules";
 import { getDaySheet } from "@/lib/host";
 
 export const metadata: Metadata = {
@@ -21,8 +22,8 @@ const roleNames = { host: "Host", manager: "Manager" } as const;
 /**
  * The host dashboard: a location's bookings for a day, chosen with
  * `?location=` and `?date=` (today at the location by default). On today's
- * sheet, hosts also mark arrivals and seat walk-ins. Managers also get a
- * link to insights. The heading
+ * sheet, hosts also mark arrivals and seat walk-ins. Every member of staff
+ * gets a link to the guest directory, and managers one to insights. The heading
  * is in the static shell; the rest depends on who is signed in and on the
  * URL, so it streams in behind `<Suspense>`. Anyone not signed in is sent
  * to `/staff/sign-in`.
@@ -62,6 +63,9 @@ async function Dashboard({
           </span>
         </p>
         <div className="flex flex-wrap items-center gap-3">
+          <Button asChild variant="outline">
+            <Link href={GUEST_DIRECTORY_PATH}>Guests</Link>
+          </Button>
           {/* Insights are for managers; hosts aren't offered the link. */}
           {member.role === "manager" && (
             <Button asChild variant="outline">

@@ -1,7 +1,9 @@
 import "server-only";
 
 import { requireStaff } from "@/lib/auth";
+import { parseReference } from "@/lib/booking";
 import { getDb } from "@/lib/db";
+import { findProfileIdByReference, listGuests } from "@/lib/db/guest-directory";
 import {
   addGuestNote,
   addGuestTag,
@@ -9,13 +11,16 @@ import {
   removeGuestTag,
 } from "@/lib/db/guest-notes";
 import { findGuestProfile } from "@/lib/db/guest-profiles";
-import type { GuestProfile } from "@/lib/types";
+import type { GuestListing, GuestProfile } from "@/lib/types";
 
 import {
   CrmActionError,
+  formatGuestCursor,
   GUEST_NOT_FOUND_MESSAGE,
   NOTE_NOT_DELETABLE_MESSAGE,
   parseCrmId,
+  parseGuestCursor,
+  parseGuestQuery,
   parseGuestTag,
   validateNoteBody,
 } from "./rules";
@@ -101,4 +106,52 @@ export async function setTag(input: {
   } else {
     await removeGuestTag(db, { profileId, tag });
   }
+}
+
+/** What a directory search found. */
+export type GuestSearch =
+  /** The search was a booking reference: go straight to its guest. */
+  | { kind: "reference"; profileId: string }
+  | {
+      kind: "list";
+      /** The search as it was used: trimmed, empty for every guest. */
+      query: string;
+      guests: GuestListing[];
+      /** Whether this page started from a cursor (isn't the first). */
+      paged: boolean;
+      /** The next page's `?cursor=`, or `null` on the last page. */
+      next: string | null;
+    };
+
+/**
+ * A page of the staff guest directory, or, on the first page of a search
+ * that is a booking reference (with or without `HW-`), that booking's
+ * guest.
+ *
+ * @param params - the page's `?q=` and `?cursor=`. A cursor that
+ *   isn't one means the first page.
+ */
+export async function searchGuests(params: {
+  q?: unknown;
+  cursor?: unknown;
+}): Promise<GuestSearch> {
+  await requireStaff();
+  const db = getDb();
+  const query = parseGuestQuery(params.q);
+  const after = parseGuestCursor(params.cursor);
+
+  const reference = !after && query ? parseReference(query) : null;
+  if (reference) {
+    const profileId = await findProfileIdByReference(db, reference);
+    if (profileId) return { kind: "reference", profileId };
+  }
+
+  const { guests, next } = await listGuests(db, { query, after });
+  return {
+    kind: "list",
+    query,
+    guests,
+    paged: after !== null,
+    next: next ? formatGuestCursor(next) : null,
+  };
 }

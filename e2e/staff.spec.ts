@@ -254,6 +254,127 @@ test.describe("guest profiles", () => {
   });
 });
 
+test.describe("guest directory", () => {
+  test("the directory needs a staff session", async ({ page }) => {
+    await page.goto("/host/guests?q=robin");
+
+    await expect(page).toHaveURL(/\/staff\/sign-in/);
+  });
+
+  /**
+   * Puts a guest in the server's database for this browser project and
+   * test (bookings made in the e2e app go to the in-memory mock), on a
+   * far-off day at Riverside that no other test shows.
+   */
+  async function guestInDatabase(testInfo: TestInfo, kind: "js" | "no-js") {
+    const project = testInfo.config.projects.findIndex(
+      (candidate) => candidate.name === testInfo.project.name,
+    );
+    const day = 10 + project + (kind === "js" ? 0 : 5);
+    const date = `2031-02-${String(day).padStart(2, "0")}`;
+    const email = `e2e-directory-${kind}-${testInfo.project.name}@example.com`;
+    // A reference the search recognises: six letters and digits from
+    // the booking alphabet.
+    const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const reference = Array.from(
+      { length: 6 },
+      () => alphabet[Math.floor(Math.random() * alphabet.length)],
+    ).join("");
+    const sql = postgres(process.env.DATABASE_URL ?? "", {
+      onnotice: () => {},
+    });
+    try {
+      await sql`delete from guest_profiles where email = ${email}`;
+      await sql`delete from bookings where location_id = 'riverside' and service_date = ${date}`;
+      await sql`
+        insert into bookings (location_id, table_id, service_date, start_time,
+          end_time, party_size, status, reference, guest_name, guest_email,
+          guest_phone, confirmed_at)
+        select 'riverside', id, ${date}, '19:00', '21:00', 2, 'confirmed',
+          ${reference}, 'Quinn Directory', ${email}, '416 555 0177', now()
+        from dining_tables where location_id = 'riverside'
+        order by label limit 1`;
+    } finally {
+      await sql.end();
+    }
+    return { email, reference };
+  }
+
+  test("staff find a guest by a misspelt name, and by booking reference", async ({
+    page,
+  }, testInfo) => {
+    needsAccount();
+    const { email, reference } = await guestInDatabase(testInfo, "js");
+    await page.goto("/staff/sign-in");
+    await signIn(page, account.email, account.password);
+    await expect(page).toHaveURL(/\/host$/);
+
+    const main = page.getByRole("main");
+    await main.getByRole("link", { name: "Guests", exact: true }).click();
+    await expect(page).toHaveURL(/\/host\/guests$/);
+    await expect(
+      main.getByRole("heading", { level: 1, name: "Guests" }),
+    ).toBeVisible();
+
+    const field = main.getByRole("searchbox", { name: "Search guests" });
+    await field.fill("quin directry");
+    await field.press("Enter");
+    await expect(page).toHaveURL(/\?q=quin\+directry$/);
+    await expect(
+      main.getByRole("heading", { name: "Guests matching “quin directry”" }),
+    ).toBeVisible();
+    // The form stays as it was: the search is still in the field.
+    await expect(field).toHaveValue("quin directry");
+    const row = main.getByRole("row").filter({ hasText: email });
+    await expect(row.getByText(/, 7:00 pm$/)).toBeVisible();
+
+    // Phone numbers match by their digits.
+    await field.fill("555-0177");
+    await field.press("Enter");
+    await expect(page).toHaveURL(/\?q=555-0177$/);
+    await expect(
+      main.getByRole("heading", { name: "Guests matching “555-0177”" }),
+    ).toBeVisible();
+    await expect(row).toBeVisible();
+
+    await field.fill(`hw-${reference.toLowerCase()}`);
+    await field.press("Enter");
+    await expect(page).toHaveURL(/\/host\/guests\/[0-9a-f-]{36}$/);
+    await expect(
+      main.getByRole("heading", { level: 2, name: "Quinn Directory" }),
+    ).toBeVisible();
+    await expect(main.getByRole("link", { name: email })).toBeVisible();
+  });
+
+  test.describe("without JavaScript", () => {
+    test.use({ javaScriptEnabled: false });
+
+    test("the search is a plain GET form, answered by the server", async ({
+      page,
+    }, testInfo) => {
+      needsAccount();
+      const { email } = await guestInDatabase(testInfo, "no-js");
+      await page.goto("/staff/sign-in");
+      await signIn(page, account.email, account.password);
+      await expect(page).toHaveURL(/\/host$/);
+
+      await page.goto("/host/guests");
+      const main = page.getByRole("main");
+      await main
+        .getByRole("searchbox", { name: "Search guests" })
+        .fill("Quinn Directory");
+      await main.getByRole("button", { name: "Search" }).click();
+
+      await expect(page).toHaveURL(/\/host\/guests\?q=Quinn\+Directory$/);
+      // The server renders the matching guests into the response. They
+      // stream in behind <Suspense>, so it takes the page's inline script
+      // to swap them in for the fallback, as on every dynamic page here;
+      // without scripts they are in the HTML but hidden.
+      expect(await page.content()).toContain(email);
+    });
+  });
+});
+
 /** The manager account CI creates alongside the host's. */
 const manager = {
   email: process.env.E2E_MANAGER_EMAIL ?? "",

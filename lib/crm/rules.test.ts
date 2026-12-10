@@ -3,6 +3,13 @@ import { describe, expect, it } from "vitest";
 import { guestTags } from "@/lib/db/schema";
 
 import {
+  containsPattern,
+  formatGuestCursor,
+  GUEST_QUERY_MAX,
+  guestDirectoryHref,
+  parseGuestCursor,
+  parseGuestQuery,
+  tagBadges,
   GUEST_TAG_LABELS,
   GUEST_TAGS,
   guestBadges,
@@ -118,5 +125,67 @@ describe("guestBadges", () => {
     expect(
       guestBadges({ tags: [], visitsBefore: 0, noShowsBefore: 2 }).at(-1),
     ).toEqual({ label: "2 past no-shows", tone: "warning" });
+  });
+});
+
+const ID = "0b5c6a3e-2f1d-4c8b-9e7a-1d2c3b4a5f60";
+
+describe("parseGuestQuery", () => {
+  it("trims a search and collapses its spaces", () => {
+    expect(parseGuestQuery("  Robin   Ash ")).toBe("Robin Ash");
+  });
+
+  it("cuts a long search", () => {
+    expect(parseGuestQuery("a".repeat(500))).toHaveLength(GUEST_QUERY_MAX);
+  });
+
+  it("takes the first of a repeated parameter, and treats anything else as no search", () => {
+    expect(parseGuestQuery(["robin", "sam"])).toBe("robin");
+    expect(parseGuestQuery(undefined)).toBe("");
+    expect(parseGuestQuery(42)).toBe("");
+  });
+});
+
+describe("guest cursors", () => {
+  it("round-trips through the URL", () => {
+    const cursor = { lastVisit: "2026-11-02", id: ID };
+    expect(parseGuestCursor(formatGuestCursor(cursor))).toEqual(cursor);
+  });
+
+  it("treats anything that isn't one as the first page", () => {
+    expect(parseGuestCursor("2026-11-02")).toBeNull();
+    expect(parseGuestCursor(`2026-11-02_not-an-id`)).toBeNull();
+    expect(parseGuestCursor(`tomorrow_${ID}`)).toBeNull();
+    expect(parseGuestCursor(undefined)).toBeNull();
+  });
+});
+
+describe("guestDirectoryHref", () => {
+  it("links the directory, a search, and a page of one", () => {
+    expect(guestDirectoryHref()).toBe("/host/guests");
+    expect(guestDirectoryHref({ query: "Robin Ash" })).toBe(
+      "/host/guests?q=Robin+Ash",
+    );
+    expect(guestDirectoryHref({ query: "a&b", cursor: "2026-11-02_x" })).toBe(
+      "/host/guests?q=a%26b&cursor=2026-11-02_x",
+    );
+  });
+});
+
+describe("containsPattern", () => {
+  it("matches the search anywhere, with LIKE's wildcards and escape taken literally", () => {
+    expect(containsPattern("robin")).toBe("%robin%");
+    expect(containsPattern("50%_off\\")).toBe("%50\\%\\_off\\\\%");
+  });
+});
+
+describe("tagBadges", () => {
+  it("puts the tags to act on first, as alerts", () => {
+    expect(tagBadges(["vip", "regular", "allergy"])).toEqual([
+      { label: "Allergy", tone: "alert" },
+      { label: "VIP", tone: "info" },
+      { label: "Regular", tone: "info" },
+    ]);
+    expect(tagBadges([])).toEqual([]);
   });
 });

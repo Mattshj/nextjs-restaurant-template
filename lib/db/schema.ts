@@ -131,6 +131,16 @@ export const bookingSource = pgEnum("booking_source", ["online", "walk_in"]);
 export const BOOKINGS_NO_OVERLAP = "bookings_no_overlap";
 
 /**
+ * Trigram index on the digits of `bookings.guest_phone`, so the staff
+ * directory finds "555 0123" in "(555) 012-3456" without reading every
+ * booking: `gin (regexp_replace(guest_phone, '[^0-9]', '', 'g')
+ * gin_trgm_ops)`. The schema builder can't put an operator class on an
+ * expression, so it lives in a custom migration, with `CREATE EXTENSION
+ * pg_trgm`, which the other trigram indexes need first.
+ */
+export const GUEST_SEARCH_PHONE_INDEX = "bookings_guest_phone_digits_trgm_idx";
+
+/**
  * A table reserved for a party. A short-lived hold is a booking with status
  * `held` and an expiry time, so holds and confirmed bookings share one table
  * and one set of constraints, including {@link BOOKINGS_NO_OVERLAP}.
@@ -198,6 +208,14 @@ export const bookings = pgTable(
     index("bookings_location_date_idx").on(table.locationId, table.serviceDate),
     // A guest's account lists their bookings by email, in any case.
     index("bookings_guest_email_idx").on(sql`lower(${table.guestEmail})`),
+    // The staff directory finds guests by a part of a name, or a typo in one
+    // (ILIKE and pg_trgm's %>). The pg_trgm extension, and the index on
+    // phone digits the schema builder can't express, are in the custom
+    // migration that comes before this index: see GUEST_SEARCH_PHONE_INDEX.
+    index("bookings_guest_name_trgm_idx").using(
+      "gin",
+      table.guestName.op("gin_trgm_ops"),
+    ),
     // Counting a client's live holds only ever looks at held rows.
     index("bookings_holder_holds_idx")
       .on(table.holderKey)
@@ -269,6 +287,11 @@ export const guestProfiles = pgTable(
   },
   (table) => [
     unique("guest_profiles_email_unique").on(table.email),
+    // The staff directory finds guests by a part of their email, or a typo.
+    index("guest_profiles_email_trgm_idx").using(
+      "gin",
+      table.email.op("gin_trgm_ops"),
+    ),
     // Bookings match it with lower(guest_email), so it's stored that way.
     check(
       "guest_profiles_email_lower_case",

@@ -1,0 +1,2 @@
+CREATE INDEX "bookings_guest_name_trgm_idx" ON "bookings" USING gin ("guest_name" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "guest_profiles_email_trgm_idx" ON "guest_profiles" USING gin ("email" gin_trgm_ops);
