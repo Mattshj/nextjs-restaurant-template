@@ -1,5 +1,5 @@
 {
-  "id": "fa39dc07-8d75-4cdc-8902-6191d4c5f067",
+  "id": "787acbc6-a3d9-4ab7-9eb9-912110099802",
   "prevId": "3134de3e-51b1-4e07-a6dd-a8cb7324f975",
   "version": "7",
   "dialect": "postgresql",
@@ -975,7 +975,7 @@
       "checkConstraints": {
         "guest_notes_body_length": {
           "name": "guest_notes_body_length",
-          "value": "char_length(btrim(\"guest_notes\".\"body\")) between 1 and 1000"
+          "value": "char_length(\"guest_notes\".\"body\") <= 1000 and \"guest_notes\".\"body\" ~ '[^[:space:]]'"
         }
       },
       "isRLSEnabled": false

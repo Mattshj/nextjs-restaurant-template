@@ -5,7 +5,7 @@ CREATE TABLE "guest_notes" (
 	"staff_id" uuid,
 	"body" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "guest_notes_body_length" CHECK (char_length(btrim("guest_notes"."body")) between 1 and 1000)
+	CONSTRAINT "guest_notes_body_length" CHECK (char_length("guest_notes"."body") <= 1000 and "guest_notes"."body" ~ '[^[:space:]]')
 );
 --> statement-breakpoint
 CREATE TABLE "guest_profile_tags" (

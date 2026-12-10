@@ -317,7 +317,9 @@ export const guestNotes = pgTable(
     index("guest_notes_profile_idx").on(table.profileId, table.createdAt),
     check(
       "guest_notes_body_length",
-      sql`char_length(btrim(${table.body})) between 1 and 1000`,
+      // btrim() only strips spaces, so a note of newlines would pass it:
+      // require a character that isn't whitespace of any kind.
+      sql`char_length(${table.body}) <= 1000 and ${table.body} ~ '[^[:space:]]'`,
     ),
   ],
 );
