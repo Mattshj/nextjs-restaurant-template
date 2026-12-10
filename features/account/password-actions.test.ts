@@ -1,5 +1,5 @@
 import { APIError } from "better-auth/api";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   EMAIL_MISSING_MESSAGE,
@@ -7,6 +7,7 @@ import {
   NEW_PASSWORD_LENGTH_MESSAGE,
   PASSWORDS_DIFFER_MESSAGE,
   RESET_LINK_SENT_MESSAGE,
+  RESET_REQUEST_MIN_MS,
   TOO_MANY_PASSWORD_RESETS_MESSAGE,
 } from "@/lib/accounts/rules";
 import { clientKeyFor } from "@/lib/client-key";
@@ -63,13 +64,34 @@ beforeEach(() => {
 describe("requestPasswordResetAction", () => {
   const idle = { status: "idle", message: null, email: "" } as const;
 
+  // The action waits out a floor on the clock: fake it.
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Starts a request; `settled` says whether it has answered yet. */
+  function start(email: string) {
+    const outcome = { settled: false };
+    const answer = requestPasswordResetAction(idle, form({ email })).finally(
+      () => {
+        outcome.settled = true;
+      },
+    );
+    return { answer, outcome };
+  }
+
+  /** A request, run until it has answered. */
+  async function request(email: string) {
+    const { answer } = start(email);
+    await vi.runAllTimersAsync();
+    return answer;
+  }
+
   it("asks Better Auth for a link, without the request's cookies, and says to check the inbox", async () => {
-    expect(
-      await requestPasswordResetAction(
-        idle,
-        form({ email: " Alex@Example.com " }),
-      ),
-    ).toEqual({
+    expect(await request(" Alex@Example.com ")).toEqual({
       status: "sent",
       message: RESET_LINK_SENT_MESSAGE,
       email: "Alex@Example.com",
@@ -87,27 +109,67 @@ describe("requestPasswordResetAction", () => {
       new APIError("BAD_REQUEST", { message: "Invalid email" }),
     );
 
-    expect(
-      await requestPasswordResetAction(idle, form({ email: "not-an-email" })),
-    ).toMatchObject({ status: "sent", message: RESET_LINK_SENT_MESSAGE });
+    expect(await request("not-an-email")).toMatchObject({
+      status: "sent",
+      message: RESET_LINK_SENT_MESSAGE,
+    });
+  });
+
+  it("takes at least the floor, so the time can't tell who has an account", async () => {
+    const { answer, outcome } = start("alex@example.com");
+
+    await vi.advanceTimersByTimeAsync(RESET_REQUEST_MIN_MS - 1);
+    expect(outcome.settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(outcome.settled).toBe(true);
+    expect(await answer).toMatchObject({ status: "sent" });
+  });
+
+  it("counts Better Auth's own time towards the floor, without adding to it", async () => {
+    // Account or not, the answer comes at the floor while Better Auth is
+    // quicker than it...
+    api.requestPasswordReset.mockImplementation(
+      () => new Promise((resolve) => setTimeout(resolve, 300)),
+    );
+    const quick = start("alex@example.com");
+    await vi.advanceTimersByTimeAsync(RESET_REQUEST_MIN_MS);
+    expect(quick.outcome.settled).toBe(true);
+
+    // ...and as soon as Better Auth is done when it's slower.
+    api.requestPasswordReset.mockImplementation(
+      () => new Promise((resolve) => setTimeout(resolve, 700)),
+    );
+    const slow = start("alex@example.com");
+    await vi.advanceTimersByTimeAsync(699);
+    expect(slow.outcome.settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(slow.outcome.settled).toBe(true);
+  });
+
+  it("answers about the form or the limit at once: they reveal nothing", async () => {
+    const missing = start(" ");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(missing.outcome.settled).toBe(true);
+
+    resetLimiter.consume.mockResolvedValue(false);
+    const limited = start("alex@example.com");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(limited.outcome.settled).toBe(true);
   });
 
   it("asks for an email, without counting it", async () => {
-    expect(
-      await requestPasswordResetAction(idle, form({ email: " " })),
-    ).toEqual({ status: "error", message: EMAIL_MISSING_MESSAGE, email: "" });
+    expect(await request(" ")).toEqual({
+      status: "error",
+      message: EMAIL_MISSING_MESSAGE,
+      email: "",
+    });
     expect(resetLimiter.consume).not.toHaveBeenCalled();
   });
 
   it("sends nothing once the client has asked for too many links", async () => {
     resetLimiter.consume.mockResolvedValue(false);
 
-    expect(
-      await requestPasswordResetAction(
-        idle,
-        form({ email: "alex@example.com" }),
-      ),
-    ).toMatchObject({
+    expect(await request("alex@example.com")).toMatchObject({
       status: "error",
       message: TOO_MANY_PASSWORD_RESETS_MESSAGE,
     });

@@ -179,7 +179,9 @@ export type GuestAuth = ReturnType<typeof createGuestAuth>;
  * The email of the guest a password reset token belongs to, while it is
  * unused and unexpired, so the guest can be signed in once it is used.
  * Better Auth keeps the token as a verification row named
- * `reset-password:<token>`; an integration test holds it to that.
+ * `reset-password:<token>`, an internal detail: an integration test holds
+ * it to that, so an upgrade that changes it (hashing identifiers, say)
+ * fails that test before it can break signing in after a reset.
  */
 export async function emailForResetToken(
   auth: GuestAuth,

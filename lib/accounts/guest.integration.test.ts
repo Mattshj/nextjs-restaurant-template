@@ -590,9 +590,17 @@ describe("signing out everywhere", () => {
     });
     const sam = await verify(await verificationToken("sam@example.com"));
 
-    await auth.api.revokeSessions({ headers: here });
+    const { headers } = await auth.api.revokeSessions({
+      headers: here,
+      returnHeaders: true,
+    });
 
     expect(await auth.api.getSession({ headers: here })).toBeNull();
+    // And clears this browser's cookie, so the proxy stops counting it as
+    // signed in.
+    expect(headers.getSetCookie()).toContainEqual(
+      expect.stringMatching(/^hw-guest\.session_token=;.*Max-Age=0/i),
+    );
     expect(await db.$count(guestSessions)).toBe(1);
     expect(await auth.api.getSession({ headers: sam })).not.toBeNull();
   });

@@ -11,6 +11,7 @@ import {
   EMAIL_MISSING_MESSAGE,
   INVALID_RESET_LINK_MESSAGE,
   RESET_LINK_SENT_MESSAGE,
+  RESET_REQUEST_MIN_MS,
   TOO_MANY_PASSWORD_RESETS_MESSAGE,
   validateNewPassword,
 } from "@/lib/accounts/rules";
@@ -40,10 +41,25 @@ export type ResetPasswordState = {
   linkFailed: boolean;
 };
 
+/** Runs `work`, then waits until at least `ms` have passed since it began. */
+async function takingAtLeast<T>(ms: number, work: () => Promise<T>) {
+  const started = Date.now();
+  try {
+    return await work();
+  } finally {
+    const left = started + ms - Date.now();
+    if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
+  }
+}
+
 /**
  * Emails a link to reset the password, if the email has an account.
- * Answers the same either way, and Better Auth does the same work either
- * way. Counts towards the client's password reset limit.
+ * Answers the same either way, and takes at least
+ * {@link RESET_REQUEST_MIN_MS} either way: Better Auth does more work for
+ * an email with an account (writing the token, queueing the email), which
+ * the response time would otherwise give away. Answers about the form or
+ * the rate limit reveal nothing, so they stay fast. Counts towards the
+ * client's password reset limit.
  */
 export async function requestPasswordResetAction(
   _previous: ForgotPasswordState,
@@ -60,16 +76,20 @@ export async function requestPasswordResetAction(
       email: typed,
     };
   }
-  try {
-    // Without the request's cookies, so a signed-in guest gets the same
-    // answer as anyone else.
-    await getGuestAuth().api.requestPasswordReset({
-      body: { email: typed.toLowerCase() },
-    });
-  } catch (error) {
-    // Only an address Better Auth can't parse; answer as for any other.
-    if (!(error instanceof APIError) || error.statusCode >= 500) throw error;
-  }
+  await takingAtLeast(RESET_REQUEST_MIN_MS, async () => {
+    try {
+      // Without the request's cookies, so a signed-in guest gets the same
+      // answer as anyone else.
+      await getGuestAuth().api.requestPasswordReset({
+        body: { email: typed.toLowerCase() },
+      });
+    } catch (error) {
+      // Only an address Better Auth can't parse; answer as for any other.
+      if (!(error instanceof APIError) || error.statusCode >= 500) {
+        throw error;
+      }
+    }
+  });
   return { status: "sent", message: RESET_LINK_SENT_MESSAGE, email: typed };
 }
 

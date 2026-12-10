@@ -51,6 +51,14 @@ export const PASSWORD_RESETS_PER_WINDOW = 5;
 export const PASSWORD_RESET_WINDOW_MINUTES = 60;
 
 /**
+ * The least time a password reset request takes, in milliseconds. For an
+ * email with an account, Better Auth also writes the token and queues the
+ * email; waiting out the same floor (the one it uses itself for new
+ * verification links) keeps the response time from saying which it was.
+ */
+export const RESET_REQUEST_MIN_MS = 500;
+
+/**
  * Guest sign-in attempts per client and window, right or wrong. Checking
  * the password to change it or to delete the account counts too.
  */
