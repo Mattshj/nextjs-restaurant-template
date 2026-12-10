@@ -12,6 +12,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   smallint,
   text,
   time,
@@ -278,6 +279,69 @@ export const guestProfiles = pgTable(
       sql`char_length(${table.email}) between 1 and 254`,
     ),
   ],
+);
+
+/** What staff can tag a guest with; labels are in `lib/crm/rules.ts`. */
+export const guestTags = [
+  "vip",
+  "regular",
+  "allergy",
+  "accessibility",
+  "do_not_book",
+] as const;
+export const guestTag = pgEnum("guest_tag", guestTags);
+
+/**
+ * Staff notes on a guest, newest first on their profile. Append-only:
+ * the only change is a note's own author deleting it soon after adding
+ * it (`NOTE_DELETE_MINUTES`), which `deleteGuestNote` checks in its
+ * `DELETE … WHERE`. Notes go with their profile, and keep their text
+ * when their author's account is removed. Never shown to guests.
+ */
+export const guestNotes = pgTable(
+  "guest_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    profileId: uuid("profile_id")
+      .notNull()
+      .references(() => guestProfiles.id, { onDelete: "cascade" }),
+    staffId: uuid("staff_id").references((): AnyPgColumn => staff.id, {
+      onDelete: "set null",
+    }),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("guest_notes_profile_idx").on(table.profileId, table.createdAt),
+    check(
+      "guest_notes_body_length",
+      sql`char_length(btrim(${table.body})) between 1 and 1000`,
+    ),
+  ],
+);
+
+/**
+ * Tags on a guest, e.g. VIP or an allergy, at most one of each (the
+ * primary key, so two staff adding the same tag at once make one row).
+ * Each says who added it and when. Never shown to guests.
+ */
+export const guestProfileTags = pgTable(
+  "guest_profile_tags",
+  {
+    profileId: uuid("profile_id")
+      .notNull()
+      .references(() => guestProfiles.id, { onDelete: "cascade" }),
+    tag: guestTag("tag").notNull(),
+    addedBy: uuid("added_by").references((): AnyPgColumn => staff.id, {
+      onDelete: "set null",
+    }),
+    addedAt: timestamp("added_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.profileId, table.tag] })],
 );
 
 /** Emails about a booking; each row of these kinds names its booking. */

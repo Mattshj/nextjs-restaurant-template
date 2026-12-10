@@ -325,8 +325,36 @@ export type GuestProfile = {
   /** When the profile began: their first booking, as an ISO timestamp. */
   since: string;
   stats: GuestProfileStats;
+  /** Staff tags, in display order. */
+  tags: GuestProfileTag[];
+  /** Staff notes, newest first. */
+  notes: GuestNote[];
   /** Their latest bookings, newest first; at most `GUEST_PROFILE_BOOKINGS` (lib/crm/rules.ts). */
   bookings: GuestProfileBooking[];
+};
+
+/** A tag on a guest's profile, with who added it and when. */
+export type GuestProfileTag = {
+  tag: "vip" | "regular" | "allergy" | "accessibility" | "do_not_book";
+  /** `null` once that staff member's account has been removed. */
+  addedBy: string | null;
+  /** ISO 8601 timestamp. */
+  addedAt: string;
+};
+
+/** A staff note on a guest's profile. */
+export type GuestNote = {
+  id: string;
+  body: string;
+  /** The staff member who wrote it; `null` once their account is removed. */
+  author: string | null;
+  /** ISO 8601 timestamp. */
+  createdAt: string;
+  /**
+   * Until when the staff member reading the profile can delete it (ISO
+   * 8601), if they wrote it; `null` if they can't.
+   */
+  deletableUntil: string | null;
 };
 
 /** Counts over all of a guest's bookings, worked out by the database. */

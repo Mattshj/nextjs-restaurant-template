@@ -3,6 +3,7 @@ import postgres from "postgres";
 /** PostgreSQL error codes the app handles. */
 export const UNIQUE_VIOLATION = "23505";
 export const EXCLUSION_VIOLATION = "23P01";
+export const FOREIGN_KEY_VIOLATION = "23503";
 
 /**
  * Whether a query failed on the named constraint with the given error code.

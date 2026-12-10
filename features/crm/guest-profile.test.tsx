@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type {
   GuestProfile as GuestProfileData,
@@ -9,6 +9,14 @@ import type {
 } from "@/lib/types";
 
 import { describeStaffEvent, GuestProfile } from "./guest-profile";
+
+// The notes and tags forms import the Server Actions module; its
+// server-only imports aren't needed to render them.
+vi.mock("./actions", () => ({
+  addNoteAction: vi.fn(),
+  deleteNoteAction: vi.fn(),
+  setTagAction: vi.fn(),
+}));
 
 function booking(
   overrides: Partial<GuestProfileBooking> = {},
@@ -38,6 +46,8 @@ function profile(overrides: Partial<GuestProfileData> = {}): GuestProfileData {
     phone: "416 555 0199",
     hasAccount: false,
     since: "2025-03-01T12:00:00.000Z",
+    tags: [],
+    notes: [],
     stats: {
       bookings: 1,
       upcoming: 1,

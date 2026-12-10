@@ -16,6 +16,8 @@ import type {
   StaffTimelineEvent,
 } from "@/lib/types";
 
+import { GuestNotes, GuestTags, TagBadges } from "./guest-notes";
+
 function locationName(id: LocationId): string {
   return locations.find((location) => location.id === id)?.name ?? id;
 }
@@ -85,9 +87,9 @@ function formatEventTime(at: string, timeZone: string): string {
 }
 
 /**
- * A guest's profile for staff: their contact details, counts over every
- * booking made with their email, and their latest bookings, each with a
- * history that names the staff member who acted. Rendered on the server
+ * A guest's profile for staff: their contact details and tags, counts
+ * over every booking made with their email, staff notes, and their latest
+ * bookings, each with a history that names the staff member who acted. Rendered on the server
  * only: nothing here reaches a guest.
  */
 export function GuestProfile({ profile }: { profile: GuestProfileData }) {
@@ -113,6 +115,7 @@ export function GuestProfile({ profile }: { profile: GuestProfileData }) {
             </Badge>
           )}
         </div>
+        <TagBadges tags={profile.tags} />
         <dl className="grid gap-x-8 gap-y-2 sm:grid-cols-[auto_1fr]">
           <dt className="text-muted-on-graphite">Email</dt>
           <dd>
@@ -178,6 +181,17 @@ export function GuestProfile({ profile }: { profile: GuestProfileData }) {
             value={stats.lastVisit ? formatDay(stats.lastVisit) : "None yet"}
           />
         </dl>
+      </section>
+
+      <section aria-labelledby="guest-notes" className="flex flex-col gap-6">
+        <h2
+          id="guest-notes"
+          className="font-heading text-2xl font-bold tracking-heading"
+        >
+          Tags and notes
+        </h2>
+        <GuestTags profileId={profile.id} tags={profile.tags} />
+        <GuestNotes profileId={profile.id} notes={profile.notes} />
       </section>
 
       <section aria-labelledby="guest-bookings" className="flex flex-col gap-4">

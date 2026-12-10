@@ -5,6 +5,7 @@ import type { GuestProfile, LocationId } from "@/lib/types";
 
 import { listStaffTimelines } from "./booking-events";
 import type { Database } from "./client";
+import { listGuestNotes, listGuestTags } from "./guest-notes";
 import { bookings, guestProfiles, guests, locations } from "./schema";
 
 /**
@@ -13,11 +14,14 @@ import { bookings, guestProfiles, guests, locations } from "./schema";
  * bookings with each one's history. Bookings are found by
  * `lower(guest_email)`, on the same index as a guest account's.
  *
- * Four queries: the profile, then the counts and the latest bookings
- * together, then every listed booking's history at once.
+ * Six queries: the profile, then its counts, latest bookings, tags and
+ * notes together, then every listed booking's history at once.
  *
  * @param id - a profile id, already checked to be a UUID.
- * @param now - for "upcoming", which is each location's own clock.
+ * @param now - for "upcoming", which is each location's own clock, and
+ *   for which notes can still be deleted.
+ * @param viewerId - the staff member reading it, who can delete their own
+ *   recent notes; `null` for none.
  * @returns `null` if there is no such profile.
  */
 export async function findGuestProfile(
@@ -26,7 +30,8 @@ export async function findGuestProfile(
   {
     now = new Date(),
     limit = GUEST_PROFILE_BOOKINGS,
-  }: { now?: Date; limit?: number } = {},
+    viewerId = null,
+  }: { now?: Date; limit?: number; viewerId?: string | null } = {},
 ): Promise<GuestProfile | null> {
   const [profile] = await db
     .select({
@@ -46,7 +51,7 @@ export async function findGuestProfile(
   const kept = sql`${bookings.status} = 'confirmed'`;
   const localNow = sql`date_trunc('minute', ${now.toISOString()}::timestamptz at time zone ${locations.timezone})`;
 
-  const [[summary], rows] = await Promise.all([
+  const [[summary], rows, tags, notes] = await Promise.all([
     db
       .select({
         bookings: sql`count(*)`.mapWith(Number),
@@ -113,6 +118,8 @@ export async function findGuestProfile(
         desc(bookings.id),
       )
       .limit(limit),
+    listGuestTags(db, profile.id),
+    listGuestNotes(db, profile.id, { viewerId, now }),
   ]);
 
   const timelines = await listStaffTimelines(
@@ -127,6 +134,8 @@ export async function findGuestProfile(
     phone: summary.phone ?? "",
     hasAccount: profile.hasAccount,
     since: profile.createdAt.toISOString(),
+    tags,
+    notes,
     stats: {
       bookings: summary.bookings,
       upcoming: summary.upcoming,
