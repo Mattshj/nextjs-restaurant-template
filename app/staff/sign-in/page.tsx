@@ -6,7 +6,7 @@ import { SignInForm } from "@/features/staff/sign-in-form";
 export const metadata: Metadata = {
   title: "Staff sign in",
   description: "Sign in to the Hearthwick host dashboard.",
-  alternates: { canonical: "/sign-in" },
+  alternates: { canonical: "/staff/sign-in" },
   // For staff only, so kept out of search results and the sitemap.
   robots: { index: false, follow: false },
 };

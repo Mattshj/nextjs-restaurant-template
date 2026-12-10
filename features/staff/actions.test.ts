@@ -136,7 +136,9 @@ describe("signInAction", () => {
 
 describe("signOutAction", () => {
   it("ends the session and returns to the sign-in page", async () => {
-    await expect(signOutAction()).rejects.toThrow(new Redirect("/sign-in"));
+    await expect(signOutAction()).rejects.toThrow(
+      new Redirect("/staff/sign-in"),
+    );
 
     expect(api.signOut).toHaveBeenCalledWith({ headers: requestHeaders });
   });

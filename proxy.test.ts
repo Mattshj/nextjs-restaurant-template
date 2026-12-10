@@ -10,12 +10,12 @@ function requestTo(path: string, cookie?: string) {
 }
 
 describe("proxy", () => {
-  it("sends visitors without a session cookie to the sign-in page", () => {
+  it("sends visitors without a session cookie to the staff sign-in page", () => {
     const response = proxy(requestTo("/host"));
 
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe(
-      "https://hearthwick.example/sign-in",
+      "https://hearthwick.example/staff/sign-in",
     );
   });
 
