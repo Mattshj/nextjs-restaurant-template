@@ -7,6 +7,12 @@ import {
   MANAGE_ATTEMPT_WINDOW_MINUTES,
 } from "@/lib/booking";
 import {
+  ACCOUNT_EMAILS_PER_WINDOW,
+  ACCOUNT_EMAIL_WINDOW_MINUTES,
+  GUEST_SIGN_IN_ATTEMPTS_PER_WINDOW,
+  GUEST_SIGN_IN_ATTEMPT_WINDOW_MINUTES,
+} from "@/lib/accounts/rules";
+import {
   SIGN_IN_ATTEMPTS_PER_WINDOW,
   SIGN_IN_ATTEMPT_WINDOW_MINUTES,
 } from "@/lib/auth/rules";
@@ -74,6 +80,34 @@ export function getSignInRateLimiter(): RateLimiter {
     "sign-in",
     SIGN_IN_ATTEMPTS_PER_WINDOW,
     SIGN_IN_ATTEMPT_WINDOW_MINUTES,
+  );
+}
+
+/**
+ * Limits guest sign-in attempts per client
+ * ({@link GUEST_SIGN_IN_ATTEMPTS_PER_WINDOW} per
+ * {@link GUEST_SIGN_IN_ATTEMPT_WINDOW_MINUTES} minutes), counted apart
+ * from staff sign-in.
+ */
+export function getGuestSignInRateLimiter(): RateLimiter {
+  return rateLimiter(
+    "guest-sign-in",
+    GUEST_SIGN_IN_ATTEMPTS_PER_WINDOW,
+    GUEST_SIGN_IN_ATTEMPT_WINDOW_MINUTES,
+  );
+}
+
+/**
+ * Limits requests that email someone about an account (signing up, asking
+ * for a new verification link) per client ({@link ACCOUNT_EMAILS_PER_WINDOW}
+ * per {@link ACCOUNT_EMAIL_WINDOW_MINUTES} minutes), so a script can't
+ * flood an inbox.
+ */
+export function getAccountEmailRateLimiter(): RateLimiter {
+  return rateLimiter(
+    "account-email",
+    ACCOUNT_EMAILS_PER_WINDOW,
+    ACCOUNT_EMAIL_WINDOW_MINUTES,
   );
 }
 

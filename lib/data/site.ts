@@ -1,3 +1,4 @@
+import { GUEST_SIGN_IN_PATH } from "@/lib/accounts/rules";
 import { STAFF_SIGN_IN_PATH } from "@/lib/auth/rules";
 import type { NavLink } from "@/lib/types";
 
@@ -19,7 +20,7 @@ export const mainNav = [
 
 export const signInLink = {
   label: "Sign in",
-  href: STAFF_SIGN_IN_PATH,
+  href: GUEST_SIGN_IN_PATH,
 } as const satisfies NavLink;
 
 export const footerNav = [

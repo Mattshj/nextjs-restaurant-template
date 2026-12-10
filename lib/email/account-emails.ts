@@ -1,13 +1,11 @@
 import {
   PASSWORD_RESET_LINK_MINUTES,
-  VERIFICATION_LINK_HOURS,
+  VERIFICATION_LINK_LIFETIME,
 } from "@/lib/accounts/rules";
 import type { AccountEmailDetails, AccountEmailKind } from "@/lib/db/schema";
 
 import type { EmailContent } from "./mailer";
 import { siteLink } from "./site-link";
-
-const hours = (count: number) => (count === 1 ? "1 hour" : `${count} hours`);
 
 /**
  * The emails about a guest account: confirming the email address, telling
@@ -37,7 +35,7 @@ export function renderAccountEmail(
           "",
           tokenLink(kind, details),
           "",
-          `The link works for ${hours(VERIFICATION_LINK_HOURS)}. If you didn't create an account, you can ignore this email.`,
+          `The link works for ${VERIFICATION_LINK_LIFETIME}. If you didn't create an account, you can ignore this email.`,
           ...signOff,
         ].join("\n"),
       };

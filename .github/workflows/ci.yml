@@ -65,7 +65,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Bookings use the in-memory mock (see playwright.config.ts); staff
-    # sign-in needs real accounts and sessions, so it gets PostgreSQL.
+    # sign-in and guest accounts need real accounts and sessions, so it gets
+    # PostgreSQL.
     services:
       postgres:
         image: postgres:16
