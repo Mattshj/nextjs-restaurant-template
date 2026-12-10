@@ -14,6 +14,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { bookingHref, mainNav, signInLink } from "@/lib/data/site";
+import type { NavLink } from "@/lib/types";
 
 /**
  * Menu button and slide-in drawer with the main navigation, shown below the
@@ -24,7 +25,12 @@ import { bookingHref, mainNav, signInLink } from "@/lib/data/site";
  * such as `/#locations`. So a link click closes the drawer first, and the
  * navigation runs once it has fully closed.
  */
-export function MobileNav() {
+export function MobileNav({
+  accountLink = signInLink,
+}: {
+  /** "Sign in", or "Your account" for a signed-in guest. */
+  accountLink?: NavLink;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const pendingHref = useRef<string | null>(null);
@@ -67,7 +73,7 @@ export function MobileNav() {
         </div>
         <nav aria-label="Main">
           <ul className="flex flex-col gap-1">
-            {[...mainNav, signInLink].map((item) => (
+            {[...mainNav, accountLink].map((item) => (
               <li key={item.href}>
                 <Link
                   href={item.href}

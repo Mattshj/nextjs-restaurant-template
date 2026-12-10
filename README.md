@@ -4,7 +4,7 @@
 
 Website and booking platform for Hearthwick, a fictional multi-location restaurant group: a concept project by MapleCatch Solutions.
 
-The goal is to show real engineering depth behind a polished restaurant site: a booking engine that handles many users at once, a host dashboard, CRM and analytics. The current stage is the foundation, the homepage and online booking from PostgreSQL: live availability, race-safe table holds with per-guest limits, confirmed bookings with a reference, and a page where guests change or cancel a booking with that reference and their email. Guests can also create an optional account.
+The goal is to show real engineering depth behind a polished restaurant site: a booking engine that handles many users at once, a host dashboard, CRM and analytics. The current stage is the foundation, the homepage and online booking from PostgreSQL: live availability, race-safe table holds with per-guest limits, confirmed bookings with a reference, and a page where guests change or cancel a booking with that reference and their email. Guests can also create an optional account, which lists every booking made with their email and lets them change or cancel upcoming ones.
 
 > **Status:** in early development. Features are added through small, reviewed pull requests; see the commit history and closed PRs for progress.
 
@@ -71,7 +71,7 @@ pnpm db:seed            # load locations, tables and service times
 pnpm test:integration   # rebuilds the test database and runs integration tests
 ```
 
-Guests don't need an account to book, but can create one at `/sign-up`: they confirm their email with the link the worker sends, then sign in at `/sign-in` to `/account`. Guest and staff accounts are separate.
+Guests don't need an account to book, but can create one at `/sign-up`: they confirm their email with the link the worker sends, then sign in at `/sign-in` to `/account`. It lists every booking made with their confirmed email, including those from before the account existed, upcoming first; upcoming ones can be changed or cancelled there. Once signed in, the header's "Sign in" link becomes "Your account". Guest and staff accounts are separate.
 
 Staff sign in at `/staff/sign-in` (linked from the footer) to reach the host dashboard at `/host`, which lists each location's bookings by day. On today's sheet, hosts mark guests seated or no-shows (a no-show frees the table) and seat walk-ins at the smallest free table. There is no public sign-up; create an account with:
 

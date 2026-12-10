@@ -9,6 +9,7 @@ import {
   isNull,
   notExists,
   sql,
+  type SQL,
 } from "drizzle-orm";
 
 import {
@@ -31,6 +32,7 @@ import {
   generateReference,
   minutesOfDay,
   minutesToTime,
+  orderAccountBookings,
   zonedNow,
 } from "@/lib/booking";
 import type {
@@ -417,7 +419,23 @@ export function createDatabaseBookingService(
    *   email; holds have no reference, so they never match.
    */
   async function findOwned(lookup: BookingLookup) {
-    const [row] = await db
+    const [row] = await guestBookings(
+      and(
+        eq(bookings.reference, lookup.reference),
+        sql`lower(${bookings.guestEmail}) = lower(${lookup.email})`,
+      ),
+    );
+    if (!row) throw new BookingNotFoundError(BOOKING_NOT_FOUND_MESSAGE);
+    // It matched the lookup's email, so it's set.
+    return { id: row.id, booking: toManaged(row), email: row.guestEmail! };
+  }
+
+  /**
+   * Confirmed and cancelled bookings matching `where`, with what
+   * {@link toManaged} needs. Holds are never a guest's booking.
+   */
+  function guestBookings(where: SQL | undefined) {
+    return db
       .select({
         id: bookings.id,
         reference: bookings.reference,
@@ -433,22 +451,24 @@ export function createDatabaseBookingService(
       })
       .from(bookings)
       .innerJoin(locations, eq(locations.id, bookings.locationId))
-      .where(
-        and(
-          eq(bookings.reference, lookup.reference),
-          sql`lower(${bookings.guestEmail}) = lower(${lookup.email})`,
-          inArray(bookings.status, ["confirmed", "cancelled"]),
-        ),
-      );
-    if (!row) throw new BookingNotFoundError(BOOKING_NOT_FOUND_MESSAGE);
+      .where(and(where, inArray(bookings.status, ["confirmed", "cancelled"])));
+  }
 
+  /**
+   * A booking as its guest sees it, and whether it can still be changed
+   * online: confirmed, and not yet started in its location's timezone.
+   */
+  function toManaged(
+    row: Awaited<ReturnType<typeof guestBookings>>[number],
+  ): ManagedBooking {
     const local = zonedNow(now(), row.timezone);
     // Started by the clock, or early: a host has seated the party.
     const started =
       row.arrival !== null ||
       row.date < local.date ||
       (row.date === local.date && minutesOfDay(row.time) <= local.minutes);
-    const booking: ManagedBooking = {
+    return {
+      // Confirmed and cancelled bookings always have one.
       reference: row.reference!,
       status: row.status === "cancelled" ? "cancelled" : "confirmed",
       request: {
@@ -460,8 +480,19 @@ export function createDatabaseBookingService(
       guestName: row.guestName ?? "",
       canChange: row.status === "confirmed" && !started,
     };
-    // It matched the lookup's email, so it's set.
-    return { id: row.id, booking, email: row.guestEmail! };
+  }
+
+  /**
+   * Every booking made with `email`, in any case. Uses the
+   * `bookings_guest_email_idx` expression index on `lower(guest_email)`.
+   */
+  async function listBookingsForEmail(
+    email: string,
+  ): Promise<ManagedBooking[]> {
+    const rows = await guestBookings(
+      sql`lower(${bookings.guestEmail}) = lower(${email})`,
+    );
+    return orderAccountBookings(rows.map(toManaged));
   }
 
   /** {@link findOwned}, for a booking that must still be changeable. */
@@ -577,6 +608,7 @@ export function createDatabaseBookingService(
     releaseHold,
     confirmBooking,
     findBooking,
+    listBookingsForEmail,
     getTimesForChange,
     changeBooking,
     cancelBooking,

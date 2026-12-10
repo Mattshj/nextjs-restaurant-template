@@ -1,9 +1,10 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { format, isMonday } from "date-fns";
 import postgres from "postgres";
 
 import { CHECK_INBOX_MESSAGE } from "@/lib/accounts/rules";
 
-import { asOwnClient } from "./helpers";
+import { asOwnClient, bookingDay, chooseDate } from "./helpers";
 
 test.beforeEach(asOwnClient);
 
@@ -158,5 +159,80 @@ test.describe("guest accounts", () => {
     // Signed in, the sign-in page goes straight to the account.
     await page.goto("/sign-in");
     await expect(page).toHaveURL(/\/account$/);
+  });
+
+  test("a guest's account lists the bookings made with their email", async ({
+    page,
+  }, testInfo) => {
+    needsDatabase();
+    const email = uniqueEmail(testInfo, "bookings");
+    const main = page.getByRole("main");
+
+    // Old Town, which no other test books, on a day it's open (it closes
+    // on Mondays).
+    const day = isMonday(bookingDay(0)) ? bookingDay(1) : bookingDay(0);
+    await page.goto("/?location=old-town#book");
+    const panel = page.locator("#book");
+    await chooseDate(page, day);
+    await panel.getByRole("button", { name: "Find a table" }).click();
+    await panel.getByRole("radio").first().click();
+    const details = panel.getByRole("form", { name: "Your details" });
+    await details.getByLabel("Name").fill("Alex Doe");
+    await details.getByLabel("Email").fill(email.toUpperCase());
+    await details.getByLabel("Phone").fill("416 555 0199");
+    await details.getByRole("button", { name: "Confirm booking" }).click();
+    const reference = await panel
+      .getByText(/^HW-[2-9A-HJ-NP-Z]{6}$/)
+      .innerText();
+
+    // An account made afterwards, with the same email in another case,
+    // finds the booking once the email is confirmed.
+    await signUp(page, email);
+    await expect(main.getByRole("status")).toHaveText(CHECK_INBOX_MESSAGE);
+    const link = await verificationLink(email);
+    await page.goto(`/verify-email${link.search}`);
+    await main.getByRole("button", { name: "Confirm my email" }).click();
+    await expect(page).toHaveURL(/\/account$/);
+
+    // Below `lg` the header link is inside the menu, so check where it leads.
+    await expect(
+      page
+        .getByRole("banner")
+        .getByRole("link", {
+          name: "Your account",
+          exact: true,
+          includeHidden: true,
+        })
+        .first(),
+    ).toHaveAttribute("href", "/account");
+
+    const upcoming = main.getByRole("region", { name: "Upcoming" });
+    const booking = upcoming.getByRole("article", {
+      name: `Old Town · ${format(day, "EEEE d MMMM yyyy")}`,
+    });
+    await expect(booking.getByText(reference, { exact: true })).toBeVisible();
+    await expect(booking.getByText("Confirmed", { exact: true })).toBeVisible();
+
+    await booking
+      .getByRole("button", { name: `Cancel booking ${reference}` })
+      .click();
+    await booking.getByRole("button", { name: "Yes, cancel booking" }).click();
+
+    const earlier = main.getByRole("region", { name: "Past and cancelled" });
+    await expect(
+      earlier.getByText(
+        "Your booking has been cancelled and the table released.",
+      ),
+    ).toBeVisible();
+    await expect(earlier.getByText(reference, { exact: true })).toBeVisible();
+    await expect(upcoming.getByText("Nothing coming up.")).toBeVisible();
+
+    // The server agrees.
+    await page.reload();
+    await expect(
+      main
+        .getByRole("region", { name: "Past and cancelled" })
+        .getByText("Cancelled", { exact: true }),
+    ).toBeVisible();
   });
 });

@@ -25,8 +25,10 @@ import {
   parseIsoDate,
   parseLocationId,
   toIsoDate,
+  orderAccountBookings,
   zonedNow,
 } from "./booking";
+import type { ManagedBooking } from "./types";
 
 const today = "2026-11-25";
 const validRequest = {
@@ -433,5 +435,49 @@ describe("messageForGuest", () => {
     expect(messageForGuest(new Error("connect ECONNREFUSED 10.0.0.5"))).toBe(
       "Something went wrong. Please try again.",
     );
+  });
+});
+
+describe("orderAccountBookings", () => {
+  const booking = (
+    reference: string,
+    date: string,
+    time: string,
+    canChange: boolean,
+  ): ManagedBooking => ({
+    reference,
+    status: canChange ? "confirmed" : "cancelled",
+    request: { locationId: "downtown", date, time, partySize: 2 },
+    guestName: "Alex Doe",
+    canChange,
+  });
+
+  it("puts upcoming bookings first, soonest first, then the rest latest first", () => {
+    const ordered = orderAccountBookings([
+      booking("PAST01", "2026-11-01", "19:00", false),
+      booking("NEXT02", "2026-12-20", "18:00", true),
+      booking("CANC03", "2026-12-24", "19:00", false),
+      booking("NEXT01", "2026-12-20", "17:30", true),
+      booking("PAST02", "2026-11-01", "21:00", false),
+    ]);
+
+    expect(ordered.map((item) => item.reference)).toEqual([
+      "NEXT01",
+      "NEXT02",
+      "CANC03",
+      "PAST02",
+      "PAST01",
+    ]);
+  });
+
+  it("leaves the list it was given alone", () => {
+    const list = [
+      booking("B", "2026-12-21", "19:00", true),
+      booking("A", "2026-12-20", "19:00", true),
+    ];
+
+    orderAccountBookings(list);
+
+    expect(list.map((item) => item.reference)).toEqual(["B", "A"]);
   });
 });

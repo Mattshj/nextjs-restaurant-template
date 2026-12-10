@@ -205,6 +205,13 @@ export type BookingService = {
    * @throws {BookingNotFoundError | BookingClosedError} as above.
    */
   cancelBooking(lookup: BookingLookup): Promise<ManagedBooking>;
+  /**
+   * The confirmed and cancelled bookings made with this email (any case),
+   * in `orderAccountBookings` order (lib/booking.ts): upcoming ones soonest
+   * first, then past and cancelled ones, latest first. Only ever called
+   * with a signed-in guest's verified email.
+   */
+  listBookingsForEmail(email: string): Promise<ManagedBooking[]>;
 };
 
 /**
@@ -227,8 +234,15 @@ export type BookingFlowService = Pick<
   "getAvailability" | "holdTable" | "releaseHold" | "confirmBooking"
 >;
 
-/** The part of {@link BookingService} the manage-booking page uses. */
-export type ManageBookingService = Pick<
+/**
+ * The part of {@link BookingService} that changes and cancels a found
+ * booking: shared by the manage-booking page and a guest's account.
+ */
+export type BookingChangeService = Pick<
   BookingService,
-  "findBooking" | "getTimesForChange" | "changeBooking" | "cancelBooking"
+  "getTimesForChange" | "changeBooking" | "cancelBooking"
 >;
+
+/** The part of {@link BookingService} the manage-booking page uses. */
+export type ManageBookingService = BookingChangeService &
+  Pick<BookingService, "findBooking">;

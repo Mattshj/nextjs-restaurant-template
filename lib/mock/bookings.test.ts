@@ -424,3 +424,52 @@ describe("mock manage booking", () => {
     ).rejects.toThrow(BOOKING_CANCELLED_MESSAGE);
   });
 });
+
+describe("mock listBookingsForEmail", () => {
+  const guest = {
+    name: "Alex Doe",
+    email: "alex@example.com",
+    phone: "416 555 0199",
+    notes: "",
+  };
+
+  it("lists one email's bookings in any case, upcoming first", async () => {
+    const service = serviceAt(noon);
+    const slots = (await service.getAvailability(tomorrowForTwo)).map(
+      (slot) => ({ ...tomorrowForTwo, time: slot.time }),
+    );
+    const book = async (n: number, email = guest.email) =>
+      service.confirmBooking((await service.holdTable(slots[n])).id, {
+        ...guest,
+        email,
+      });
+    const first = await book(0);
+    const second = await book(1);
+    const someoneElse = await book(2, "someone@example.com");
+    await service.cancelBooking({
+      reference: first.reference,
+      email: guest.email,
+    });
+
+    const listed = await service.listBookingsForEmail("ALEX@example.com");
+
+    expect(listed).toEqual([
+      expect.objectContaining({
+        reference: second.reference,
+        status: "confirmed",
+        canChange: true,
+      }),
+      expect.objectContaining({
+        reference: first.reference,
+        status: "cancelled",
+        canChange: false,
+      }),
+    ]);
+    expect(
+      await service.listBookingsForEmail("someone@example.com"),
+    ).toMatchObject([{ reference: someoneElse.reference }]);
+    expect(await service.listBookingsForEmail("nobody@example.com")).toEqual(
+      [],
+    );
+  });
+});

@@ -7,6 +7,8 @@ import { cache } from "react";
 
 import { getDb } from "@/lib/db";
 import { getSiteUrl } from "@/lib/seo";
+import { getBookingService } from "@/lib/services";
+import type { ManagedBooking } from "@/lib/types";
 
 import { createGuestAuth, type GuestAuth } from "./config";
 import {
@@ -76,4 +78,18 @@ export async function requireGuest(): Promise<Guest> {
   // Unverified guests can't sign in, so this only guards against a change.
   if (!guest.emailVerified) redirect(VERIFY_EMAIL_PATH);
   return guest;
+}
+
+/**
+ * The signed-in guest and their bookings: every confirmed or cancelled
+ * booking made with their verified email, upcoming first. The email comes
+ * from the session only.
+ */
+export async function getMyBookings(): Promise<{
+  guest: Guest;
+  bookings: ManagedBooking[];
+}> {
+  const guest = await requireGuest();
+  const bookings = await getBookingService().listBookingsForEmail(guest.email);
+  return { guest, bookings };
 }

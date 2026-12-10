@@ -14,9 +14,17 @@ import {
   TOO_MANY_ACCOUNT_EMAILS_MESSAGE,
   TOO_MANY_GUEST_SIGN_IN_ATTEMPTS_MESSAGE,
 } from "@/lib/accounts/rules";
+import {
+  BOOKING_NOT_FOUND_MESSAGE,
+  BookingNotFoundError,
+  TOO_MANY_MANAGE_ATTEMPTS_MESSAGE,
+} from "@/lib/booking";
 import { clientKeyFor } from "@/lib/client-key";
 
 import {
+  cancelAccountBookingAction,
+  changeAccountBookingAction,
+  findTimesForAccountChangeAction,
   guestSignInAction,
   guestSignOutAction,
   requestNewLinkAction,
@@ -31,7 +39,24 @@ const api = {
   verifyEmail: vi.fn(),
   signOut: vi.fn(),
 };
-vi.mock("@/lib/accounts", () => ({ getGuestAuth: () => ({ api }) }));
+// requireGuest() redirects without a session, as the real one does.
+let signedIn: { name: string; email: string } | null = null;
+vi.mock("@/lib/accounts", () => ({
+  getGuestAuth: () => ({ api }),
+  requireGuest: async () => {
+    if (!signedIn) throw new Redirect("/sign-in");
+    return { id: "guest-1", emailVerified: true, ...signedIn };
+  },
+}));
+
+const bookingService = {
+  getTimesForChange: vi.fn(),
+  changeBooking: vi.fn(),
+  cancelBooking: vi.fn(),
+};
+const manageLimiter = {
+  consume: vi.fn<(key: string) => Promise<boolean>>(),
+};
 
 const signInLimiter = {
   consume: vi.fn<(key: string) => Promise<boolean>>(),
@@ -42,6 +67,8 @@ const emailLimiter = {
 vi.mock("@/lib/services", () => ({
   getGuestSignInRateLimiter: () => signInLimiter,
   getAccountEmailRateLimiter: () => emailLimiter,
+  getBookingService: () => bookingService,
+  getManageRateLimiter: () => manageLimiter,
 }));
 
 let requestHeaders = new Headers();
@@ -71,6 +98,9 @@ beforeEach(() => {
   for (const call of Object.values(api)) call.mockReset().mockResolvedValue({});
   signInLimiter.consume.mockReset().mockResolvedValue(true);
   emailLimiter.consume.mockReset().mockResolvedValue(true);
+  manageLimiter.consume.mockReset().mockResolvedValue(true);
+  for (const call of Object.values(bookingService)) call.mockReset();
+  signedIn = { name: "Alex Doe", email: "alex@example.com" };
 });
 
 describe("signUpAction", () => {
@@ -333,5 +363,112 @@ describe("guestSignOutAction", () => {
     await expect(guestSignOutAction()).rejects.toThrow(new Redirect("/"));
 
     expect(api.signOut).toHaveBeenCalledWith({ headers: requestHeaders });
+  });
+});
+
+describe("account booking actions", () => {
+  const booking = {
+    reference: "7K3Q9P",
+    status: "confirmed",
+    request: {
+      locationId: "downtown",
+      date: "2026-12-20",
+      time: "19:00",
+      partySize: 2,
+    },
+    guestName: "Alex Doe",
+    canChange: true,
+  };
+  const ownLookup = { reference: "7K3Q9P", email: "alex@example.com" };
+  const change = { date: "2026-12-21", time: "18:00", partySize: 4 };
+
+  it("cancel with the reference and the session's email, never another", async () => {
+    bookingService.cancelBooking.mockResolvedValue({
+      ...booking,
+      status: "cancelled",
+      canChange: false,
+    });
+
+    expect(await cancelAccountBookingAction("hw-7k3q9p")).toMatchObject({
+      ok: true,
+      value: { status: "cancelled" },
+    });
+    expect(bookingService.cancelBooking).toHaveBeenCalledWith(ownLookup);
+    expect(manageLimiter.consume).toHaveBeenCalledWith(CLIENT_KEY);
+  });
+
+  it("change with the parsed change and the session's email", async () => {
+    bookingService.changeBooking.mockResolvedValue({
+      ...booking,
+      request: { ...booking.request, ...change },
+    });
+
+    expect(await changeAccountBookingAction("7K3Q9P", change)).toMatchObject({
+      ok: true,
+    });
+    expect(bookingService.changeBooking).toHaveBeenCalledWith(
+      ownLookup,
+      change,
+    );
+  });
+
+  it("find times with the parsed search and the session's email", async () => {
+    bookingService.getTimesForChange.mockResolvedValue([{ time: "18:00" }]);
+
+    expect(
+      await findTimesForAccountChangeAction("7K3Q9P", {
+        date: "2026-12-21",
+        partySize: 4,
+      }),
+    ).toEqual({ ok: true, value: [{ time: "18:00" }] });
+    expect(bookingService.getTimesForChange).toHaveBeenCalledWith(ownLookup, {
+      date: "2026-12-21",
+      partySize: 4,
+    });
+  });
+
+  it("give someone else's booking the manage page's not-found answer", async () => {
+    bookingService.cancelBooking.mockRejectedValue(
+      new BookingNotFoundError(BOOKING_NOT_FOUND_MESSAGE),
+    );
+
+    expect(await cancelAccountBookingAction("ZZZZZZ")).toEqual({
+      ok: false,
+      error: "booking-not-found",
+      message: BOOKING_NOT_FOUND_MESSAGE,
+    });
+  });
+
+  it("send a signed-out guest to sign in before doing anything", async () => {
+    signedIn = null;
+
+    await expect(cancelAccountBookingAction("7K3Q9P")).rejects.toThrow(
+      new Redirect("/sign-in"),
+    );
+    // Even bad input redirects first.
+    await expect(
+      changeAccountBookingAction("7K3Q9P", "not a change"),
+    ).rejects.toThrow(new Redirect("/sign-in"));
+    expect(manageLimiter.consume).not.toHaveBeenCalled();
+    expect(bookingService.cancelBooking).not.toHaveBeenCalled();
+    expect(bookingService.changeBooking).not.toHaveBeenCalled();
+  });
+
+  it("count towards the manage limit, and stop once over it", async () => {
+    manageLimiter.consume.mockResolvedValue(false);
+
+    expect(await cancelAccountBookingAction("7K3Q9P")).toEqual({
+      ok: false,
+      error: "too-many-attempts",
+      message: TOO_MANY_MANAGE_ATTEMPTS_MESSAGE,
+    });
+    expect(bookingService.cancelBooking).not.toHaveBeenCalled();
+  });
+
+  it("refuse a change that isn't one, without asking the service", async () => {
+    expect(
+      await changeAccountBookingAction("7K3Q9P", { date: 4 }),
+    ).toMatchObject({ ok: false, error: "invalid-request" });
+    expect(bookingService.changeBooking).not.toHaveBeenCalled();
   });
 });

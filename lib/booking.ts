@@ -9,6 +9,7 @@ import type {
   GuestDetailsErrors,
   HoldRequest,
   LocationId,
+  ManagedBooking,
 } from "@/lib/types";
 
 /** Smallest and largest party the online booking accepts; larger groups use private dining. */
@@ -518,4 +519,26 @@ export function messageForGuest(error: unknown): string {
   return guestFacingErrors.some((ErrorClass) => error instanceof ErrorClass)
     ? (error as Error).message
     : "Something went wrong. Please try again.";
+}
+
+/** When a booking starts, as a sortable `YYYY-MM-DD HH:mm` string. */
+function startOf(booking: ManagedBooking): string {
+  return `${booking.request.date} ${booking.request.time}`;
+}
+
+/**
+ * Orders a guest's bookings for their account: upcoming ones (those that
+ * can still be changed) soonest first, then past and cancelled ones,
+ * latest first. Both booking services return this order.
+ */
+export function orderAccountBookings(
+  bookings: readonly ManagedBooking[],
+): ManagedBooking[] {
+  const upcoming = bookings
+    .filter((booking) => booking.canChange)
+    .sort((a, b) => startOf(a).localeCompare(startOf(b)));
+  const earlier = bookings
+    .filter((booking) => !booking.canChange)
+    .sort((a, b) => startOf(b).localeCompare(startOf(a)));
+  return [...upcoming, ...earlier];
 }

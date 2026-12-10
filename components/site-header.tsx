@@ -1,12 +1,19 @@
 import Link from "next/link";
+import { Suspense } from "react";
 
+import {
+  CurrentHeaderAccountLink,
+  CurrentMobileNav,
+  HeaderAccountLink,
+} from "@/components/account-nav";
 import { MobileNav } from "@/components/mobile-nav";
 import { Button } from "@/components/ui/button";
 import { Wordmark } from "@/components/wordmark";
 import { bookingHref, mainNav, signInLink } from "@/lib/data/site";
 
 /**
- * Site header: wordmark, main navigation, sign-in link and the primary
+ * Site header: wordmark, main navigation, account link ("Sign in", or
+ * "Your account" for a signed-in guest) and the primary
  * "Book a table" call to action. Below `lg` the navigation and sign-in
  * move into the drawer of {@link MobileNav}; below `sm` the booking CTA
  * moves there too, so the header fits a 375px screen.
@@ -29,18 +36,17 @@ export function SiteHeader() {
       </nav>
 
       <div className="flex items-center gap-3">
-        <Link
-          href={signInLink.href}
-          className="hidden px-2 py-3 text-ui font-medium hover:underline lg:block"
-        >
-          {signInLink.label}
-        </Link>
+        <Suspense fallback={<HeaderAccountLink link={signInLink} />}>
+          <CurrentHeaderAccountLink />
+        </Suspense>
         {/* Hidden on phones, where the drawer and the hero already offer it. */}
         <Button asChild className="hidden sm:inline-flex">
           <Link href={bookingHref}>Book a table</Link>
         </Button>
         <div className="lg:hidden">
-          <MobileNav />
+          <Suspense fallback={<MobileNav />}>
+            <CurrentMobileNav />
+          </Suspense>
         </div>
       </div>
     </header>
