@@ -850,6 +850,7 @@ describe("managing a booking", () => {
         request: at("19:00"),
         guestName: "Alex Doe",
         canChange: true,
+        seating: { endTime: "21:00", timeZone: "America/Toronto" },
       });
     });
 
