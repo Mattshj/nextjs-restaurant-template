@@ -3,8 +3,16 @@ import userEvent from "@testing-library/user-event";
 import { use } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { BookingDefaults } from "@/lib/types";
+
 import { BookingPanel } from "./booking-panel";
 import { UrlBookingForm } from "./url-booking-form";
+
+// The form loads a signed-in guest's defaults with a Server Action; the
+// tests that use them inject their own.
+vi.mock("./actions", () => ({
+  getBookingDefaultsAction: async () => null,
+}));
 
 let search = "";
 /** While set, reading the URL suspends, as it does until the page hydrates. */
@@ -107,5 +115,61 @@ describe("UrlBookingForm", () => {
 
     expect(locationSelect()).toHaveTextContent("Old Town");
     expect(window.location.search).toBe("?location=old-town");
+  });
+
+  describe("with a signed-in guest's defaults", () => {
+    const defaults: BookingDefaults = { partySize: 5, locationId: "old-town" };
+
+    it("starts at their favourite location and usual party size", async () => {
+      render(<UrlBookingForm loadDefaults={async () => defaults} />);
+
+      expect(await screen.findByText("5 guests")).toBeInTheDocument();
+      expect(locationSelect()).toHaveTextContent("Old Town");
+    });
+
+    it("lets the URL win over them", async () => {
+      search = "location=riverside&party=3";
+      const loaded = Promise.resolve(defaults);
+      render(<UrlBookingForm loadDefaults={() => loaded} />);
+      await act(() => loaded);
+
+      expect(locationSelect()).toHaveTextContent("Riverside");
+      expect(screen.getByText("3 guests")).toBeInTheDocument();
+    });
+
+    it("uses only the one the URL leaves open", async () => {
+      search = "party=3";
+      render(<UrlBookingForm loadDefaults={async () => defaults} />);
+
+      await vi.waitFor(() =>
+        expect(locationSelect()).toHaveTextContent("Old Town"),
+      );
+      expect(screen.getByText("3 guests")).toBeInTheDocument();
+    });
+
+    it("never overrides what the guest picked while they loaded", async () => {
+      let arrive: (value: BookingDefaults) => void = () => {};
+      const loaded = new Promise<BookingDefaults>((resolve) => {
+        arrive = resolve;
+      });
+      const user = userEvent.setup();
+      render(<UrlBookingForm loadDefaults={() => loaded} />);
+
+      await user.click(screen.getByRole("button", { name: "More guests" }));
+      await act(async () => arrive(defaults));
+
+      expect(screen.getByText("3 guests")).toBeInTheDocument();
+      // The location wasn't picked, so the favourite still applies.
+      expect(locationSelect()).toHaveTextContent("Old Town");
+    });
+
+    it("starts as usual when they can't be loaded", async () => {
+      const failed = Promise.reject(new Error("offline"));
+      render(<UrlBookingForm loadDefaults={() => failed} />);
+      await act(() => failed.catch(() => {}));
+
+      expect(locationSelect()).toHaveTextContent("Downtown");
+      expect(screen.getByText("2 guests")).toBeInTheDocument();
+    });
   });
 });

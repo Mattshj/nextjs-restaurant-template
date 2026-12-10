@@ -65,6 +65,12 @@ export type GuestDetails = {
   notes: string;
 };
 
+/** Where and for how many the booking form starts; null for its usual. */
+export type BookingDefaults = {
+  partySize: number | null;
+  locationId: LocationId | null;
+};
+
 /** What a signed-in guest's account fills in on the booking form. */
 export type SavedGuestDetails = Pick<GuestDetails, "name" | "email" | "phone">;
 

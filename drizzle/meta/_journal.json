@@ -113,6 +113,20 @@
       "when": 1796932635957,
       "tag": "0015_booking_events",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796934099864,
+      "tag": "0016_reminders_and_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796934111570,
+      "tag": "0017_drop_email_template",
+      "breakpoints": true
     }
   ]
 }

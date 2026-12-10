@@ -13,6 +13,7 @@ import {
   guestAccounts,
   guests,
   guestSessions,
+  locations,
   guestVerifications,
   type AccountEmailDetails,
 } from "@/lib/db/schema";
@@ -23,6 +24,7 @@ import { connectTestDb, truncateAll } from "@/tests/integration/db";
 import {
   createGuestAuth,
   emailForResetToken,
+  updateGuestPreferences,
   updateGuestProfile,
 } from "./config";
 import { GUEST_SESSION_DAYS, PASSWORD_RESET_LINK_MINUTES } from "./rules";
@@ -45,6 +47,7 @@ const alex = {
 };
 
 const CHECK_VIOLATION = "23514";
+const FOREIGN_KEY_VIOLATION = "23503";
 
 /** The cookie header a browser would send back after these responses. */
 function cookiesFrom(headers: Headers) {
@@ -161,6 +164,54 @@ describe("guests constraints", () => {
     ).rejects.toSatisfy((error) =>
       violates(error, CHECK_VIOLATION, constraint),
     );
+  });
+
+  it.each([0, 13])("refuses a usual party size of %i", async (size) => {
+    await expect(
+      db.insert(guests).values({ ...row, defaultPartySize: size }),
+    ).rejects.toSatisfy((error) =>
+      violates(error, CHECK_VIOLATION, "guests_default_party_size"),
+    );
+  });
+
+  it("refuses a favourite location that doesn't exist", async () => {
+    await expect(
+      db.insert(guests).values({ ...row, favouriteLocationId: "uptown" }),
+    ).rejects.toSatisfy((error) =>
+      violates(
+        error,
+        FOREIGN_KEY_VIOLATION,
+        "guests_favourite_location_id_locations_id_fk",
+      ),
+    );
+  });
+
+  it("forgets a favourite location when it closes", async () => {
+    await db
+      .insert(locations)
+      .values({ id: "pop-up", name: "Pop-up", summary: "For a season." });
+    await db
+      .insert(guests)
+      .values({ ...row, defaultPartySize: 12, favouriteLocationId: "pop-up" });
+
+    await db.delete(locations).where(eq(locations.id, "pop-up"));
+
+    const [guest] = await db.select().from(guests);
+    expect(guest).toMatchObject({
+      defaultPartySize: 12,
+      favouriteLocationId: null,
+    });
+  });
+
+  it("sends reminders unless the guest turns them off", async () => {
+    await db.insert(guests).values(row);
+
+    const [guest] = await db.select().from(guests);
+    expect(guest).toMatchObject({
+      reminderEmails: true,
+      defaultPartySize: null,
+      favouriteLocationId: null,
+    });
   });
 
   it("accepts the longest values and no phone", async () => {
@@ -679,6 +730,55 @@ describe("updateGuestProfile", () => {
     expect(after?.user).toMatchObject({
       name: "Alex Dee",
       phone: "416 555 0199",
+    });
+  });
+});
+
+describe("updateGuestPreferences", () => {
+  it("changes that guest's preferences, and nobody else's", async () => {
+    const here = await confirmedAlex();
+    await auth.api.signUpEmail({
+      body: { ...alex, email: "sam@example.com", name: "Sam Lee" },
+    });
+    await seed(db);
+    const session = await auth.api.getSession({ headers: here });
+    expect(session?.user).toMatchObject({ reminderEmails: true });
+
+    await updateGuestPreferences(db, session!.user.id, {
+      reminderEmails: false,
+      defaultPartySize: 4,
+      favouriteLocationId: "riverside",
+    });
+
+    const rows = await db
+      .select({
+        email: guests.email,
+        reminderEmails: guests.reminderEmails,
+        defaultPartySize: guests.defaultPartySize,
+        favouriteLocationId: guests.favouriteLocationId,
+      })
+      .from(guests)
+      .orderBy(asc(guests.email));
+    expect(rows).toEqual([
+      {
+        email: "alex@example.com",
+        reminderEmails: false,
+        defaultPartySize: 4,
+        favouriteLocationId: "riverside",
+      },
+      {
+        email: "sam@example.com",
+        reminderEmails: true,
+        defaultPartySize: null,
+        favouriteLocationId: null,
+      },
+    ]);
+    // Sessions read the guest afresh, so the booking form gets them.
+    const after = await auth.api.getSession({ headers: here });
+    expect(after?.user).toMatchObject({
+      reminderEmails: false,
+      defaultPartySize: 4,
+      favouriteLocationId: "riverside",
     });
   });
 });

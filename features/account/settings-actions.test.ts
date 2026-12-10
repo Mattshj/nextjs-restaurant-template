@@ -7,6 +7,7 @@ import {
   NEW_PASSWORD_LENGTH_MESSAGE,
   PASSWORD_CHANGED_MESSAGE,
   PASSWORDS_DIFFER_MESSAGE,
+  PREFERENCES_SAVED_MESSAGE,
   PROFILE_SAVED_MESSAGE,
   TOO_MANY_PASSWORD_ATTEMPTS_MESSAGE,
   WRONG_PASSWORD_MESSAGE,
@@ -17,6 +18,7 @@ import {
   changePasswordAction,
   deleteAccountAction,
   signOutEverywhereAction,
+  updatePreferencesAction,
   updateProfileAction,
 } from "./settings-actions";
 
@@ -45,8 +47,11 @@ vi.mock("@/lib/accounts", () => ({
 const db = { name: "the app's database" };
 vi.mock("@/lib/db", () => ({ getDb: () => db }));
 const updateGuestProfile = vi.fn();
+const updateGuestPreferences = vi.fn();
 vi.mock("@/lib/accounts/config", () => ({
   updateGuestProfile: (...args: unknown[]) => updateGuestProfile(...args),
+  updateGuestPreferences: (...args: unknown[]) =>
+    updateGuestPreferences(...args),
 }));
 
 const refresh = vi.fn();
@@ -89,6 +94,7 @@ beforeEach(() => {
   for (const call of Object.values(api)) call.mockReset().mockResolvedValue({});
   signInLimiter.consume.mockReset().mockResolvedValue(true);
   updateGuestProfile.mockReset().mockResolvedValue(undefined);
+  updateGuestPreferences.mockReset().mockResolvedValue(undefined);
   refresh.mockReset();
   signedIn = true;
 });
@@ -141,6 +147,66 @@ describe("updateProfileAction", () => {
       updateProfileAction(idle, form({ name: "Alex Doe", phone: "" })),
     ).rejects.toThrow(new Redirect("/sign-in"));
     expect(updateGuestProfile).not.toHaveBeenCalled();
+  });
+});
+
+describe("updatePreferencesAction", () => {
+  const idle = { status: "idle", message: null } as const;
+
+  it("saves the signed-in guest's preferences", async () => {
+    expect(
+      await updatePreferencesAction(
+        idle,
+        form({
+          id: "guest-2",
+          reminderEmails: "on",
+          defaultPartySize: "4",
+          favouriteLocationId: "riverside",
+        }),
+      ),
+    ).toEqual({ status: "saved", message: PREFERENCES_SAVED_MESSAGE });
+    expect(updateGuestPreferences).toHaveBeenCalledWith(db, "guest-1", {
+      reminderEmails: true,
+      defaultPartySize: 4,
+      favouriteLocationId: "riverside",
+    });
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("turns reminders off when the box is left unticked", async () => {
+    await updatePreferencesAction(
+      idle,
+      form({ defaultPartySize: "", favouriteLocationId: "" }),
+    );
+
+    expect(updateGuestPreferences).toHaveBeenCalledWith(db, "guest-1", {
+      reminderEmails: false,
+      defaultPartySize: null,
+      favouriteLocationId: null,
+    });
+  });
+
+  it("refuses a value that isn't in the lists without saving", async () => {
+    expect(
+      await updatePreferencesAction(
+        idle,
+        form({ defaultPartySize: "40", favouriteLocationId: "" }),
+      ),
+    ).toEqual({
+      status: "error",
+      message: "Choose a party size from the list.",
+    });
+    expect(updateGuestPreferences).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("sends a signed-out visitor to sign in", async () => {
+    signedIn = false;
+
+    await expect(
+      updatePreferencesAction(idle, form({ reminderEmails: "on" })),
+    ).rejects.toThrow(new Redirect("/sign-in"));
+    expect(updateGuestPreferences).not.toHaveBeenCalled();
   });
 });
 

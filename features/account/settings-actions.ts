@@ -6,14 +6,19 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { getGuestAuth, requireGuest } from "@/lib/accounts";
-import { updateGuestProfile } from "@/lib/accounts/config";
+import {
+  updateGuestPreferences,
+  updateGuestProfile,
+} from "@/lib/accounts/config";
 import {
   CURRENT_PASSWORD_MISSING_MESSAGE,
   DELETE_PASSWORD_MISSING_MESSAGE,
   PASSWORD_CHANGED_MESSAGE,
+  PREFERENCES_SAVED_MESSAGE,
   PROFILE_SAVED_MESSAGE,
   TOO_MANY_PASSWORD_ATTEMPTS_MESSAGE,
   WRONG_PASSWORD_MESSAGE,
+  validateGuestPreferences,
   validateGuestProfile,
   validateNewPassword,
 } from "@/lib/accounts/rules";
@@ -148,4 +153,33 @@ export async function deleteAccountAction(
     throw error;
   }
   redirect("/");
+}
+
+/** What the preferences form shows after saving. */
+export type PreferencesState = {
+  status: "idle" | "error" | "saved";
+  message: string | null;
+};
+
+/**
+ * Saves the guest's preferences: reminder emails, and the party size and
+ * location the booking form starts at.
+ */
+export async function updatePreferencesAction(
+  _previous: PreferencesState,
+  formData: FormData,
+): Promise<PreferencesState> {
+  const guest = await requireGuest();
+  const checked = validateGuestPreferences({
+    reminderEmails: field(formData, "reminderEmails"),
+    defaultPartySize: field(formData, "defaultPartySize"),
+    favouriteLocationId: field(formData, "favouriteLocationId"),
+  });
+  if (checked.error !== undefined) {
+    return { status: "error", message: checked.error };
+  }
+  await updateGuestPreferences(getDb(), guest.id, checked.preferences);
+  // The settings page and the booking form read them: read them again.
+  refresh();
+  return { status: "saved", message: PREFERENCES_SAVED_MESSAGE };
 }

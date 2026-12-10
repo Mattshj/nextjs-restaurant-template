@@ -4,6 +4,7 @@ import {
   NEW_PASSWORD_LENGTH_MESSAGE,
   PASSWORDS_DIFFER_MESSAGE,
   SIGN_UP_MISSING_MESSAGE,
+  validateGuestPreferences,
   validateGuestProfile,
   validateNewGuest,
   validateNewPassword,
@@ -134,5 +135,62 @@ describe("validateGuestProfile", () => {
     ],
   ])("refuses %s", (_, input, error) => {
     expect(validateGuestProfile(input)).toEqual({ error });
+  });
+});
+
+describe("validateGuestPreferences", () => {
+  it("reads a ticked box and chosen values", () => {
+    expect(
+      validateGuestPreferences({
+        reminderEmails: "on",
+        defaultPartySize: "4",
+        favouriteLocationId: "riverside",
+      }),
+    ).toEqual({
+      preferences: {
+        reminderEmails: true,
+        defaultPartySize: 4,
+        favouriteLocationId: "riverside",
+      },
+    });
+  });
+
+  it("reads an unticked box and empty choices as no preference", () => {
+    expect(
+      validateGuestPreferences({
+        reminderEmails: "",
+        defaultPartySize: "",
+        favouriteLocationId: "",
+      }),
+    ).toEqual({
+      preferences: {
+        reminderEmails: false,
+        defaultPartySize: null,
+        favouriteLocationId: null,
+      },
+    });
+  });
+
+  it.each(["0", "13", "2.5", "four"])(
+    "refuses a party size of %j",
+    (defaultPartySize) => {
+      expect(
+        validateGuestPreferences({
+          reminderEmails: "on",
+          defaultPartySize,
+          favouriteLocationId: "",
+        }),
+      ).toEqual({ error: "Choose a party size from the list." });
+    },
+  );
+
+  it("refuses a location that isn't one of ours", () => {
+    expect(
+      validateGuestPreferences({
+        reminderEmails: "on",
+        defaultPartySize: "",
+        favouriteLocationId: "uptown",
+      }),
+    ).toEqual({ error: "Choose a location from the list." });
   });
 });

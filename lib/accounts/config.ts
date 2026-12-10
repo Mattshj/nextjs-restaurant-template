@@ -20,6 +20,7 @@ import {
   GUEST_SESSION_DAYS,
   PASSWORD_RESET_LINK_MINUTES,
   VERIFICATION_LINK_HOURS,
+  type GuestPreferences,
   type GuestProfile,
 } from "./rules";
 
@@ -150,6 +151,19 @@ export function createGuestAuth(
       additionalFields: {
         // Set through updateGuestProfile, never from sign-up's input.
         phone: { type: "string", required: false, input: false },
+        // Preferences, set through updateGuestPreferences only.
+        reminderEmails: {
+          type: "boolean",
+          required: false,
+          input: false,
+          defaultValue: true,
+        },
+        defaultPartySize: { type: "number", required: false, input: false },
+        favouriteLocationId: {
+          type: "string",
+          required: false,
+          input: false,
+        },
       },
       // Called with the password only (see deleteAccountAction): without
       // one, Better Auth deletes on a recent session alone.
@@ -194,6 +208,22 @@ export async function emailForResetToken(
   if (!verification || verification.expiresAt < new Date()) return null;
   const guest = await internalAdapter.findUserById(verification.value);
   return guest?.email ?? null;
+}
+
+/**
+ * Saves a guest's preferences. Only ever called with the signed-in
+ * guest's own id; the `guests` checks and the location foreign key back
+ * up the form's choices.
+ */
+export async function updateGuestPreferences(
+  db: Database,
+  guestId: string,
+  preferences: GuestPreferences,
+): Promise<void> {
+  await db
+    .update(guests)
+    .set({ ...preferences, updatedAt: new Date() })
+    .where(eq(guests.id, guestId));
 }
 
 /**

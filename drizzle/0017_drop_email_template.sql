@@ -1,0 +1,1 @@
+DROP TYPE "public"."email_template";
