@@ -1,6 +1,13 @@
 /** Guest account rules and messages, shared by the server and the UI. */
 
-import { GUEST_EMAIL_MAX, GUEST_NAME_MAX, isPhoneNumber } from "@/lib/booking";
+import {
+  GUEST_EMAIL_MAX,
+  GUEST_NAME_MAX,
+  isPhoneNumber,
+  parseLocationId,
+  parsePartySize,
+} from "@/lib/booking";
+import type { LocationId } from "@/lib/types";
 
 /** Where guests sign in, sign up, confirm their email and see their account. */
 export const GUEST_SIGN_IN_PATH = "/sign-in";
@@ -107,6 +114,9 @@ export const PASSWORD_CHANGED_MESSAGE =
   "Your password has been changed, and you've been signed out everywhere else.";
 export const PROFILE_SAVED_MESSAGE = "Your details have been saved.";
 
+/** Shown once the guest's preferences are saved. */
+export const PREFERENCES_SAVED_MESSAGE = "Preferences saved.";
+
 /**
  * Checks a new password and its confirmation.
  *
@@ -154,6 +164,49 @@ export function validateGuestProfile(input: {
     };
   }
   return { profile: { name, phone: phone || null } };
+}
+
+/**
+ * A guest's choices: reminder emails the day before a booking, and where
+ * and for how many the booking form starts (null for its usual start).
+ */
+export type GuestPreferences = {
+  reminderEmails: boolean;
+  defaultPartySize: number | null;
+  favouriteLocationId: LocationId | null;
+};
+
+/**
+ * Checks a guest's preferences as the settings form sends them: the
+ * reminder box is present only when ticked, and an empty choice means no
+ * preference.
+ */
+export function validateGuestPreferences(input: {
+  reminderEmails: string;
+  defaultPartySize: string;
+  favouriteLocationId: string;
+}): { preferences: GuestPreferences; error?: undefined } | { error: string } {
+  const defaultPartySize =
+    input.defaultPartySize === ""
+      ? null
+      : parsePartySize(input.defaultPartySize);
+  if (input.defaultPartySize !== "" && defaultPartySize === null) {
+    return { error: "Choose a party size from the list." };
+  }
+  const favouriteLocationId =
+    input.favouriteLocationId === ""
+      ? null
+      : parseLocationId(input.favouriteLocationId);
+  if (input.favouriteLocationId !== "" && favouriteLocationId === null) {
+    return { error: "Choose a location from the list." };
+  }
+  return {
+    preferences: {
+      reminderEmails: input.reminderEmails !== "",
+      defaultPartySize,
+      favouriteLocationId,
+    },
+  };
 }
 
 /** A new guest's details, as typed. */

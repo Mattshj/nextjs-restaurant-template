@@ -4,14 +4,20 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   PASSWORD_CHANGED_MESSAGE,
+  PREFERENCES_SAVED_MESSAGE,
   PROFILE_SAVED_MESSAGE,
   WRONG_PASSWORD_MESSAGE,
 } from "@/lib/accounts/rules";
 
-import type { ChangePasswordState, ProfileState } from "./settings-actions";
+import type {
+  ChangePasswordState,
+  PreferencesState,
+  ProfileState,
+} from "./settings-actions";
 import {
   ChangePasswordForm,
   DeleteAccountForm,
+  PreferencesForm,
   ProfileForm,
 } from "./settings-forms";
 
@@ -20,6 +26,7 @@ import {
 vi.mock("./settings-actions", () => ({
   changePasswordAction: vi.fn(),
   deleteAccountAction: vi.fn(),
+  updatePreferencesAction: vi.fn(),
   updateProfileAction: vi.fn(),
 }));
 
@@ -48,6 +55,80 @@ describe("ProfileForm", () => {
       PROFILE_SAVED_MESSAGE,
     );
     expect(screen.getByLabelText("Phone")).toHaveValue("416 555 0199");
+  });
+});
+
+describe("PreferencesForm", () => {
+  it("starts with the guest's preferences and posts what they choose", async () => {
+    let posted: Record<string, FormDataEntryValue> = {};
+    const action = vi.fn(
+      async (
+        _: PreferencesState,
+        data: FormData,
+      ): Promise<PreferencesState> => {
+        posted = Object.fromEntries(data);
+        return { status: "saved", message: PREFERENCES_SAVED_MESSAGE };
+      },
+    );
+    const user = userEvent.setup();
+    render(
+      <PreferencesForm
+        preferences={{
+          reminderEmails: true,
+          defaultPartySize: 2,
+          favouriteLocationId: null,
+        }}
+        action={action}
+      />,
+    );
+
+    const reminders = screen.getByRole("checkbox", {
+      name: "Email me a reminder the day before a booking",
+    });
+    expect(reminders).toBeChecked();
+    expect(screen.getByLabelText("Usual party size")).toHaveValue("2");
+    expect(screen.getByLabelText("Favourite location")).toHaveValue("");
+
+    await user.click(reminders);
+    await user.selectOptions(screen.getByLabelText("Usual party size"), "");
+    await user.selectOptions(
+      screen.getByLabelText("Favourite location"),
+      "riverside",
+    );
+    await user.click(screen.getByRole("button", { name: "Save preferences" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      PREFERENCES_SAVED_MESSAGE,
+    );
+    expect(posted).toEqual({
+      defaultPartySize: "",
+      favouriteLocationId: "riverside",
+    });
+  });
+
+  it("shows why a choice was refused", async () => {
+    const user = userEvent.setup();
+    render(
+      <PreferencesForm
+        preferences={{
+          reminderEmails: false,
+          defaultPartySize: null,
+          favouriteLocationId: "downtown",
+        }}
+        action={async () => ({
+          status: "error",
+          message: "Choose a location from the list.",
+        })}
+      />,
+    );
+
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(screen.getByLabelText("Favourite location")).toHaveValue("downtown");
+    await user.click(screen.getByRole("button", { name: "Save preferences" }));
+
+    expect(
+      await screen.findByText("Choose a location from the list."),
+    ).toBeInTheDocument();
   });
 });
 

@@ -22,11 +22,15 @@ const headlines: Record<BookingEmailKind, { subject: string; lead: string }> = {
     subject: "Cancelled",
     lead: "Your booking has been cancelled. Nothing more to do.",
   },
+  booking_reminder: {
+    subject: "Reminder",
+    lead: "A reminder: your table is coming up soon. We look forward to seeing you.",
+  },
 };
 
 /**
  * The email telling a guest their booking was confirmed, changed or
- * cancelled. Plain text: it reads the same in every mail client and has
+ * cancelled, or reminding them of it the day before. Plain text: it reads the same in every mail client and has
  * nothing to render wrongly. Only what the guest gave and the booking
  * itself go in; no address or phone number until real ones exist.
  *

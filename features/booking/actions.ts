@@ -12,6 +12,7 @@ import {
 } from "@/lib/booking";
 import { getClientKey } from "@/lib/client-key";
 import type {
+  BookingDefaults,
   ConfirmedBooking,
   SavedGuestDetails,
   TableHold,
@@ -105,4 +106,18 @@ export async function getSavedGuestDetailsAction(): Promise<SavedGuestDetails | 
   const guest = await getCurrentGuest();
   if (!guest?.emailVerified) return null;
   return { name: guest.name, email: guest.email, phone: guest.phone ?? "" };
+}
+
+/**
+ * Where and for how many a signed-in guest's booking form starts, from
+ * their preferences; `null` for anyone else. Takes no arguments: only
+ * ever the session's own guest.
+ */
+export async function getBookingDefaultsAction(): Promise<BookingDefaults | null> {
+  const guest = await getCurrentGuest();
+  if (!guest?.emailVerified) return null;
+  return {
+    partySize: guest.preferences.defaultPartySize,
+    locationId: guest.preferences.favouriteLocationId,
+  };
 }

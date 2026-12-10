@@ -18,6 +18,11 @@ const signedIn: Guest = {
   emailVerified: true,
   phone: null,
   createdAt: new Date("2026-11-01T12:00:00Z"),
+  preferences: {
+    reminderEmails: true,
+    defaultPartySize: null,
+    favouriteLocationId: null,
+  },
 };
 
 beforeEach(() => {

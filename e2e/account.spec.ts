@@ -8,6 +8,7 @@ import {
   CHECK_INBOX_MESSAGE,
   GUEST_INVALID_CREDENTIALS_MESSAGE,
   INVALID_RESET_LINK_MESSAGE,
+  PREFERENCES_SAVED_MESSAGE,
   PROFILE_SAVED_MESSAGE,
   RESET_LINK_SENT_MESSAGE,
   WRONG_PASSWORD_MESSAGE,
@@ -486,5 +487,50 @@ test.describe("account settings", () => {
     await expect(main.getByRole("alert")).toHaveText(
       GUEST_INVALID_CREDENTIALS_MESSAGE,
     );
+  });
+
+  test("a guest's preferences set where the booking form starts", async ({
+    page,
+  }, testInfo) => {
+    needsDatabase();
+    const email = uniqueEmail(testInfo, "preferences");
+    const main = page.getByRole("main");
+    await signUpAndConfirm(page, email);
+
+    await page.goto("/account/settings");
+    const preferences = main.getByRole("region", { name: "Preferences" });
+    const reminders = preferences.getByRole("checkbox", {
+      name: "Email me a reminder the day before a booking",
+    });
+    await expect(reminders).toBeChecked();
+    await reminders.uncheck();
+    await preferences.getByLabel("Usual party size").selectOption("4");
+    await preferences
+      .getByLabel("Favourite location")
+      .selectOption({ label: "Old Town" });
+    await preferences.getByRole("button", { name: "Save preferences" }).click();
+    await expect(preferences.getByRole("status")).toHaveText(
+      PREFERENCES_SAVED_MESSAGE,
+    );
+    await page.reload();
+    await expect(reminders).not.toBeChecked();
+    await expect(preferences.getByLabel("Usual party size")).toHaveValue("4");
+    await expect(preferences.getByLabel("Favourite location")).toHaveValue(
+      "old-town",
+    );
+
+    await page.goto("/#book");
+    const panel = page.locator("#book");
+    await expect(panel.getByRole("combobox", { name: "Location" })).toHaveText(
+      "Old Town",
+    );
+    await expect(panel.getByText("4 guests", { exact: true })).toBeVisible();
+
+    // A link still wins over them.
+    await page.goto("/?location=riverside&party=2#book");
+    await expect(panel.getByRole("combobox", { name: "Location" })).toHaveText(
+      "Riverside",
+    );
+    await expect(panel.getByText("2 guests", { exact: true })).toBeVisible();
   });
 });

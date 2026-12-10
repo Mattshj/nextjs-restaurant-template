@@ -13,6 +13,7 @@ import { createMockBookingService } from "@/lib/mock/bookings";
 import {
   confirmBookingAction,
   findTablesAction,
+  getBookingDefaultsAction,
   getSavedGuestDetailsAction,
   holdTableAction,
   releaseHoldAction,
@@ -245,6 +246,11 @@ describe("getSavedGuestDetailsAction", () => {
     emailVerified: true,
     phone: null,
     createdAt: new Date("2026-11-01T12:00:00Z"),
+    preferences: {
+      reminderEmails: true,
+      defaultPartySize: null,
+      favouriteLocationId: null,
+    },
   };
 
   it("gives a signed-in guest's details, with an empty phone if unset", async () => {
@@ -263,5 +269,38 @@ describe("getSavedGuestDetailsAction", () => {
 
     currentGuest = { ...guest, emailVerified: false };
     expect(await getSavedGuestDetailsAction()).toBeNull();
+  });
+});
+
+describe("getBookingDefaultsAction", () => {
+  const guest: Guest = {
+    id: "guest-1",
+    name: "Alex Doe",
+    email: "alex@example.com",
+    emailVerified: true,
+    phone: null,
+    createdAt: new Date("2026-11-01T12:00:00Z"),
+    preferences: {
+      reminderEmails: false,
+      defaultPartySize: 4,
+      favouriteLocationId: "riverside",
+    },
+  };
+
+  it("gives a signed-in guest's usual party size and favourite location", async () => {
+    currentGuest = guest;
+
+    expect(await getBookingDefaultsAction()).toEqual({
+      partySize: 4,
+      locationId: "riverside",
+    });
+  });
+
+  it("gives nothing to anyone not signed in, or not yet confirmed", async () => {
+    currentGuest = null;
+    expect(await getBookingDefaultsAction()).toBeNull();
+
+    currentGuest = { ...guest, emailVerified: false };
+    expect(await getBookingDefaultsAction()).toBeNull();
   });
 });

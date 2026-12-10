@@ -7,6 +7,7 @@ import {
   date,
   foreignKey,
   index,
+  uniqueIndex,
   integer,
   jsonb,
   pgEnum,
@@ -247,6 +248,7 @@ export const bookingEmailKinds = [
   "booking_confirmed",
   "booking_changed",
   "booking_cancelled",
+  "booking_reminder",
 ] as const;
 
 /** Emails about a guest account; they have no booking. */
@@ -261,11 +263,11 @@ export type AccountEmailKind = (typeof accountEmailKinds)[number];
 export type EmailKind = BookingEmailKind | AccountEmailKind;
 
 /**
- * Which email an outbox row is. Replaced the booking-only `email_kind`
- * type with a new type rather than `ALTER TYPE … ADD VALUE`, which
- * PostgreSQL can't use in the transaction that adds it.
+ * Which email an outbox row is. Each new kind gets a new type rather than
+ * `ALTER TYPE … ADD VALUE`, which PostgreSQL can't use in the transaction
+ * that adds it (the reminder index below uses `booking_reminder`).
  */
-export const emailTemplate = pgEnum("email_template", [
+export const outboxEmailKind = pgEnum("outbox_email_kind", [
   ...bookingEmailKinds,
   ...accountEmailKinds,
 ]);
@@ -328,7 +330,7 @@ export const emailOutbox = pgTable(
   "email_outbox",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    kind: emailTemplate("kind").notNull(),
+    kind: outboxEmailKind("kind").notNull(),
     /** Set for booking emails only (`email_outbox_booking_kind`). */
     bookingId: uuid("booking_id").references(() => bookings.id, {
       onDelete: "cascade",
@@ -363,6 +365,15 @@ export const emailOutbox = pgTable(
       .on(table.nextAttemptAt)
       .where(sql`${table.status} = 'pending'`),
     index("email_outbox_booking_idx").on(table.bookingId),
+    // One reminder per booking and time: concurrent workers can't queue
+    // two, and a booking moved to a new time can be reminded again.
+    uniqueIndex("email_outbox_reminder_once")
+      .on(
+        table.bookingId,
+        sql`(${table.details} ->> 'date')`,
+        sql`(${table.details} ->> 'time')`,
+      )
+      .where(sql`${table.kind} = 'booking_reminder'`),
     check("email_outbox_attempts", sql`${table.attempts} >= 0`),
     // Sent rows say when, and only they do.
     check(
@@ -665,6 +676,18 @@ export const guests = pgTable(
     emailVerified: boolean("email_verified").notNull().default(false),
     image: text("image"),
     phone: text("phone"),
+    /**
+     * Whether bookings made with this email get a reminder the day before.
+     * Only a confirmed email's choice counts (lib/db/reminders.ts).
+     */
+    reminderEmails: boolean("reminder_emails").notNull().default(true),
+    /** The party size the booking form starts at; null for the usual 2. */
+    defaultPartySize: smallint("default_party_size"),
+    /** The location the booking form starts at; null for the first one. */
+    favouriteLocationId: text("favourite_location_id").references(
+      () => locations.id,
+      { onDelete: "set null" },
+    ),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -673,6 +696,11 @@ export const guests = pgTable(
       .defaultNow(),
   },
   (table) => [
+    // The online booking's party sizes (PARTY_SIZE_MIN–MAX, lib/booking.ts).
+    check(
+      "guests_default_party_size",
+      sql`${table.defaultPartySize} is null or ${table.defaultPartySize} between 1 and 12`,
+    ),
     check(
       "guests_email_lower_case",
       sql`${table.email} = lower(${table.email})`,

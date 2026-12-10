@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import {
   ChangePasswordForm,
   DeleteAccountForm,
+  PreferencesForm,
   ProfileForm,
 } from "@/features/account/settings-forms";
 import { signOutEverywhereAction } from "@/features/account/settings-actions";
@@ -14,7 +15,8 @@ import { ACCOUNT_PATH } from "@/lib/accounts/rules";
 
 export const metadata: Metadata = {
   title: "Account settings",
-  description: "Your Hearthwick account details, password and sessions.",
+  description:
+    "Your Hearthwick account details, preferences, password and sessions.",
   alternates: { canonical: "/account/settings" },
   // Account pages are kept out of search results and the sitemap.
   robots: { index: false, follow: false },
@@ -91,6 +93,14 @@ async function Settings() {
         }
       >
         <ProfileForm name={guest.name} phone={guest.phone} />
+      </Section>
+
+      <Section
+        id="preferences-heading"
+        title="Preferences"
+        intro="Reminders, and where and for how many the booking form starts."
+      >
+        <PreferencesForm preferences={guest.preferences} />
       </Section>
 
       <Section

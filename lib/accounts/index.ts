@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
+import { parseLocationId, parsePartySize } from "@/lib/booking";
 import { getDb } from "@/lib/db";
 import { getSiteUrl } from "@/lib/seo";
 import { getBookingService } from "@/lib/services";
@@ -15,6 +16,7 @@ import {
   GUEST_COOKIE_PREFIX,
   GUEST_SIGN_IN_PATH,
   VERIFY_EMAIL_PATH,
+  type GuestPreferences,
 } from "./rules";
 
 /** A signed-in guest, as the app sees them. */
@@ -27,6 +29,7 @@ export type Guest = {
   phone: string | null;
   /** When the account was made. */
   createdAt: Date;
+  preferences: GuestPreferences;
 };
 
 let auth: GuestAuth | undefined;
@@ -68,7 +71,19 @@ export const getCurrentGuest = cache(async (): Promise<Guest | null> => {
   });
   if (!session) return null;
   const { id, name, email, emailVerified, phone, createdAt } = session.user;
-  return { id, name, email, emailVerified, phone: phone ?? null, createdAt };
+  return {
+    id,
+    name,
+    email,
+    emailVerified,
+    phone: phone ?? null,
+    createdAt,
+    preferences: {
+      reminderEmails: session.user.reminderEmails ?? true,
+      defaultPartySize: parsePartySize(session.user.defaultPartySize),
+      favouriteLocationId: parseLocationId(session.user.favouriteLocationId),
+    },
+  };
 });
 
 /**
