@@ -480,3 +480,73 @@ describe("mock listBookingsForEmail", () => {
     );
   });
 });
+
+describe("mock getBookingTimeline", () => {
+  const guest = {
+    name: "Alex Doe",
+    email: "alex@example.com",
+    phone: "416 555 0199",
+    notes: "",
+  };
+
+  it("records booking, moving and cancelling, oldest first, as the guest's", async () => {
+    let clock = noon;
+    const service = createMockBookingService({ now: () => clock, delayMs: 0 });
+    const [first, second] = (await service.getAvailability(tomorrowForTwo)).map(
+      (slot) => slot.time,
+    );
+    const hold = await service.holdTable({ ...tomorrowForTwo, time: first });
+    const booking = await service.confirmBooking(hold.id, guest);
+    const lookup = { reference: booking.reference, email: "ALEX@example.com" };
+    clock = new Date(2026, 10, 25, 12, 5);
+    await service.changeBooking(lookup, {
+      date: tomorrowForTwo.date,
+      time: second,
+      partySize: 3,
+    });
+    clock = new Date(2026, 10, 25, 12, 10);
+    await service.cancelBooking(lookup);
+
+    expect(await service.getBookingTimeline(lookup)).toEqual([
+      { kind: "confirmed", by: "guest", at: noon.toISOString() },
+      {
+        kind: "changed",
+        by: "guest",
+        at: new Date(2026, 10, 25, 12, 5).toISOString(),
+        from: { date: "2026-11-26", time: first, partySize: 2 },
+        to: { date: "2026-11-26", time: second, partySize: 3 },
+      },
+      {
+        kind: "cancelled",
+        by: "guest",
+        at: new Date(2026, 10, 25, 12, 10).toISOString(),
+      },
+    ]);
+  });
+
+  it("answers a wrong email as it does for an unknown booking", async () => {
+    const service = serviceAt(noon);
+    const [slot] = await service.getAvailability(tomorrowForTwo);
+    const hold = await service.holdTable({ ...tomorrowForTwo, ...slot });
+    const booking = await service.confirmBooking(hold.id, guest);
+
+    await expect(
+      service.getBookingTimeline({
+        reference: booking.reference,
+        email: "someone@example.com",
+      }),
+    ).rejects.toThrow(BookingNotFoundError);
+  });
+
+  it("returns a copy, so callers can't rewrite the history", async () => {
+    const service = serviceAt(noon);
+    const [slot] = await service.getAvailability(tomorrowForTwo);
+    const hold = await service.holdTable({ ...tomorrowForTwo, ...slot });
+    const booking = await service.confirmBooking(hold.id, guest);
+    const lookup = { reference: booking.reference, email: guest.email };
+
+    (await service.getBookingTimeline(lookup)).pop();
+
+    expect(await service.getBookingTimeline(lookup)).toHaveLength(1);
+  });
+});

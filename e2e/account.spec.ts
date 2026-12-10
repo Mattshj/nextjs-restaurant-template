@@ -262,6 +262,28 @@ test.describe("guest accounts", () => {
     expect(calendar).toMatch(/^BEGIN:VCALENDAR\r\n/);
     expect(calendar).toContain("SUMMARY:Table at Hearthwick Old Town");
 
+    // Move it to the next time that day, from the account.
+    await booking
+      .getByRole("button", { name: `Change booking ${reference}` })
+      .click();
+    await booking.getByRole("button", { name: "Find times" }).click();
+    // The first time is the booking's own; pick the next one.
+    await booking.getByRole("radio").nth(1).click();
+    await booking.getByRole("button", { name: "Save changes" }).click();
+    await expect(
+      booking.getByText("Your booking has been changed."),
+    ).toBeVisible();
+
+    // Its history has both, and opens from the keyboard.
+    await booking.getByText("History", { exact: true }).focus();
+    await page.keyboard.press("Enter");
+    const history = booking.getByRole("list");
+    await expect(history.getByRole("listitem")).toHaveCount(2);
+    await expect(history.getByRole("listitem").nth(0)).toContainText("Booked");
+    await expect(history.getByRole("listitem").nth(1)).toContainText(
+      /^Moved from .+ to .+·/,
+    );
+
     await booking
       .getByRole("button", { name: `Cancel booking ${reference}` })
       .click();
@@ -276,13 +298,21 @@ test.describe("guest accounts", () => {
     await expect(earlier.getByText(reference, { exact: true })).toBeVisible();
     await expect(upcoming.getByText("Nothing coming up.")).toBeVisible();
 
-    // The server agrees.
+    // The server agrees, and has the whole history.
     await page.reload();
+    const cancelled = main
+      .getByRole("region", { name: "Past and cancelled" })
+      .getByRole("article");
     await expect(
-      main
-        .getByRole("region", { name: "Past and cancelled" })
-        .getByText("Cancelled", { exact: true }),
+      cancelled.getByText("Cancelled", { exact: true }),
     ).toBeVisible();
+    await cancelled.getByText("History", { exact: true }).click();
+    await expect(cancelled.getByRole("list").getByRole("listitem")).toHaveCount(
+      3,
+    );
+    await expect(
+      cancelled.getByRole("list").getByRole("listitem").nth(2),
+    ).toContainText("Cancelled");
 
     // "Book again" opens the form with the same place and party, and the
     // signed-in guest's details are filled in.

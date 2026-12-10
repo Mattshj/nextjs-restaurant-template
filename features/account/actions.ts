@@ -37,7 +37,12 @@ import {
   getGuestSignInRateLimiter,
   getManageRateLimiter,
 } from "@/lib/services";
-import type { BookingLookup, ManagedBooking, TimeSlot } from "@/lib/types";
+import type {
+  BookingLookup,
+  BookingTimelineEvent,
+  ManagedBooking,
+  TimeSlot,
+} from "@/lib/types";
 
 import { field } from "./form-data";
 
@@ -299,6 +304,22 @@ export async function cancelAccountBookingAction(
   return toActionResult(() =>
     withOwnBooking(guest, reference, (lookup) =>
       getBookingService().cancelBooking(lookup),
+    ),
+  );
+}
+
+/**
+ * The history of one of the guest's bookings, oldest first.
+ *
+ * @param reference - untrusted; the booking's reference.
+ */
+export async function getAccountBookingHistoryAction(
+  reference: unknown,
+): Promise<ActionResult<BookingTimelineEvent[]>> {
+  const guest = await requireGuest();
+  return toActionResult(() =>
+    withOwnBooking(guest, reference, (lookup) =>
+      getBookingService().getBookingTimeline(lookup),
     ),
   );
 }

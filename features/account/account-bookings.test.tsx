@@ -15,6 +15,7 @@ vi.mock("./actions", () => ({
   cancelAccountBookingAction: vi.fn(),
   changeAccountBookingAction: vi.fn(),
   findTimesForAccountChangeAction: vi.fn(),
+  getAccountBookingHistoryAction: vi.fn(),
 }));
 
 const email = "alex@example.com";
@@ -163,5 +164,45 @@ describe("AccountBookings", () => {
       "href",
       `/?location=riverside&party=${cancelled.request.partySize}#book`,
     );
+  });
+
+  it("shows each booking's own history, afresh once it has changed", async () => {
+    const { service, upcoming } = await serviceWithBookings();
+    const user = userEvent.setup();
+    render(
+      <AccountBookings
+        bookings={await service.listBookingsForEmail(email)}
+        email={email}
+        service={service}
+      />,
+    );
+    const reference = formatReference(upcoming.reference);
+    const card = () =>
+      screen.getByText(reference).closest("article") as HTMLElement;
+
+    await user.click(within(card()).getByText("History"));
+    expect(
+      within(await within(card()).findByRole("list")).getAllByRole("listitem"),
+    ).toHaveLength(1);
+    expect(within(card()).getByText("Booked")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: `Cancel booking ${reference}` }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Yes, cancel booking" }),
+    );
+    await screen.findByText("Nothing coming up.");
+
+    // Closed again, and loaded afresh on opening.
+    expect(within(card()).queryByRole("list")).not.toBeInTheDocument();
+    await user.click(within(card()).getByText("History"));
+    const items = within(await within(card()).findByRole("list")).getAllByRole(
+      "listitem",
+    );
+    expect(items.map((item) => item.textContent?.split("·")[0])).toEqual([
+      "Booked",
+      "Cancelled",
+    ]);
   });
 });

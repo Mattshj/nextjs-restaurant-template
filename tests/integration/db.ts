@@ -25,6 +25,6 @@ export function connectTestDb() {
 /** Empties every table, keeping the schema. */
 export async function truncateAll(db: ReturnType<typeof connectTestDb>["db"]) {
   await db.execute(
-    sql`truncate rate_limits, email_outbox, bookings, service_times, dining_tables, locations, staff, staff_sessions, staff_accounts, auth_verifications, guests, guest_sessions, guest_accounts, guest_verifications restart identity cascade`,
+    sql`truncate rate_limits, email_outbox, booking_events, bookings, service_times, dining_tables, locations, staff, staff_sessions, staff_accounts, auth_verifications, guests, guest_sessions, guest_accounts, guest_verifications restart identity cascade`,
   );
 }
