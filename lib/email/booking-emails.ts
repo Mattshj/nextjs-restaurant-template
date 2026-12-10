@@ -7,12 +7,10 @@ import {
   parseIsoDate,
 } from "@/lib/booking";
 import { locations } from "@/lib/data/locations";
-import type { BookingEmailDetails, emailKind } from "@/lib/db/schema";
+import type { BookingEmailDetails, BookingEmailKind } from "@/lib/db/schema";
 
-import type { EmailMessage } from "./mailer";
-
-/** Why a guest is emailed about their booking. */
-export type BookingEmailKind = (typeof emailKind.enumValues)[number];
+import type { EmailContent } from "./mailer";
+import { siteLink } from "./site-link";
 
 const headlines: Record<BookingEmailKind, { subject: string; lead: string }> = {
   booking_confirmed: { subject: "Booked", lead: "Your table is booked." },
@@ -38,7 +36,7 @@ export function renderBookingEmail(
   kind: BookingEmailKind,
   details: BookingEmailDetails,
   siteUrl: URL,
-): Omit<EmailMessage, "to" | "idempotencyKey"> {
+): EmailContent {
   const place = `Hearthwick ${
     locations.find((location) => location.id === details.locationId)?.name ??
     details.locationId
@@ -46,9 +44,7 @@ export function renderBookingEmail(
   const day = parseIsoDate(details.date);
   const when = `${day ? format(day, "EEEE d MMMM yyyy") : details.date}, ${formatTime(details.time)}`;
   const { subject, lead } = headlines[kind];
-  // Resolve against the site's folder, so a site in a sub-path keeps it.
-  const base = siteUrl.href.endsWith("/") ? siteUrl.href : `${siteUrl.href}/`;
-  const link = (path: string) => new URL(path, base).href;
+  const link = (path: string) => siteLink(siteUrl, path);
 
   const next =
     kind === "booking_cancelled"

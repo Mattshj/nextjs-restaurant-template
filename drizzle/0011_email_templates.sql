@@ -1,0 +1,4 @@
+CREATE TYPE "public"."email_template" AS ENUM('booking_confirmed', 'booking_changed', 'booking_cancelled', 'account_verification', 'account_exists', 'password_reset');--> statement-breakpoint
+ALTER TABLE "email_outbox" ALTER COLUMN "kind" SET DATA TYPE "public"."email_template" USING "kind"::text::"public"."email_template";--> statement-breakpoint
+ALTER TABLE "email_outbox" ALTER COLUMN "booking_id" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "email_outbox" ADD CONSTRAINT "email_outbox_booking_kind" CHECK (("email_outbox"."kind" in ('booking_confirmed', 'booking_changed', 'booking_cancelled')) = ("email_outbox"."booking_id" is not null));
