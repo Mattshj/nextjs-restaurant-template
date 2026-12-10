@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import postgres from "postgres";
 
 import { TOO_LATE_FOR_WALK_IN_MESSAGE } from "@/lib/host/rules";
 
@@ -153,5 +154,76 @@ test.describe("staff sign-in", () => {
 
     await remove.click();
     await expect(remove).toHaveCount(0);
+  });
+});
+
+test.describe("guest profiles", () => {
+  test("a guest profile needs a staff session", async ({ page }) => {
+    await page.goto("/host/guests/0b5c6a3e-2f1d-4c8b-9e7a-1d2c3b4a5f60");
+
+    await expect(page).toHaveURL(/\/staff\/sign-in/);
+  });
+
+  /**
+   * Puts a confirmed booking in the server's database for this browser
+   * project alone (bookings made in the e2e app go to the in-memory mock),
+   * on a far-off day at Riverside that no other test shows.
+   */
+  async function bookingInDatabase(testInfo: TestInfo) {
+    const project = testInfo.config.projects.findIndex(
+      (candidate) => candidate.name === testInfo.project.name,
+    );
+    const date = `2031-01-${String(10 + project).padStart(2, "0")}`;
+    const email = `e2e-profile-${testInfo.project.name}@example.com`;
+    const reference =
+      `E2E${String(project)}${String(testInfo.retry)}${Date.now().toString(36).slice(-4)}`.toUpperCase();
+    const sql = postgres(process.env.DATABASE_URL ?? "", {
+      onnotice: () => {},
+    });
+    try {
+      // A retry starts from a clean day.
+      await sql`delete from bookings where location_id = 'riverside' and service_date = ${date}`;
+      await sql`
+        insert into bookings (location_id, table_id, service_date, start_time,
+          end_time, party_size, status, reference, guest_name, guest_email,
+          guest_phone, confirmed_at)
+        select 'riverside', id, ${date}, '19:00', '21:00', 4, 'confirmed',
+          ${reference}, 'Robin Profile', ${email}, '416 555 0123', now()
+        from dining_tables where location_id = 'riverside'
+        order by label limit 1`;
+    } finally {
+      await sql.end();
+    }
+    return { date, email };
+  }
+
+  test("staff open a guest's profile from the day sheet", async ({
+    page,
+  }, testInfo) => {
+    needsAccount();
+    const { date, email } = await bookingInDatabase(testInfo);
+    await page.goto("/staff/sign-in");
+    await signIn(page, account.email, account.password);
+    await expect(page).toHaveURL(/\/host$/);
+
+    await page.goto(`/host?location=riverside&date=${date}`);
+    const main = page.getByRole("main");
+    await main.getByRole("link", { name: "Robin Profile" }).click();
+
+    await expect(page).toHaveURL(/\/host\/guests\/[0-9a-f-]{36}$/);
+    await expect(
+      main.getByRole("heading", { level: 2, name: "Robin Profile" }),
+    ).toBeVisible();
+    await expect(main.getByRole("link", { name: email })).toBeVisible();
+    await expect(
+      main.getByRole("link", { name: "416 555 0123" }),
+    ).toBeVisible();
+    await expect(main.getByText("1 booking, newest first.")).toBeVisible();
+    await expect(
+      main.getByRole("heading", { level: 3, name: /· Riverside$/ }),
+    ).toBeVisible();
+
+    await page.goto("/host/guests/0b5c6a3e-2f1d-4c8b-9e7a-1d2c3b4a5f60");
+    await expect(page.getByText("This page could not be found.")).toBeVisible();
   });
 });

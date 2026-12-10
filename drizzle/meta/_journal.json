@@ -127,6 +127,20 @@
       "when": 1796934111570,
       "tag": "0017_drop_email_template",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796935761628,
+      "tag": "0018_guest_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796935770909,
+      "tag": "0019_guest_profiles_trigger",
+      "breakpoints": true
     }
   ]
 }

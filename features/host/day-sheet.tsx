@@ -1,4 +1,5 @@
 import { format } from "date-fns";
+import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import {
@@ -7,6 +8,7 @@ import {
   formatTime,
   parseIsoDate,
 } from "@/lib/booking";
+import { guestProfileHref } from "@/lib/crm/rules";
 import { locations } from "@/lib/data/locations";
 import type { DaySheet as DaySheetData } from "@/lib/host";
 import type { DayBooking } from "@/lib/types";
@@ -19,7 +21,7 @@ const cellClass = "px-4 py-3 align-top";
 
 /**
  * One location's bookings for one day, in service order: when, who (with
- * a phone link), how many, which table, special requests and status.
+ * a link to their profile and a phone link), how many, which table, special requests and status.
  * Cancelled bookings stay listed, muted, so hosts know why a table freed
  * up, but don't count towards the totals.
  *
@@ -113,7 +115,16 @@ export function DaySheet({ sheet }: { sheet: DaySheetData }) {
                     </td>
                     <th scope="row" className={cn(cellClass, "font-normal")}>
                       <span className="flex flex-wrap items-center gap-2 font-semibold">
-                        {booking.guestName}
+                        {booking.guestProfileId ? (
+                          <Link
+                            href={guestProfileHref(booking.guestProfileId)}
+                            className="underline underline-offset-2"
+                          >
+                            {booking.guestName}
+                          </Link>
+                        ) : (
+                          booking.guestName
+                        )}
                         {booking.source === "walk_in" && (
                           <Badge variant="subtle" size="sm">
                             Walk-in

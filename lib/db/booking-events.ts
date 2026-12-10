@@ -1,10 +1,11 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 
-import type { BookingTimelineEvent } from "@/lib/types";
+import type { BookingTimelineEvent, StaffTimelineEvent } from "@/lib/types";
 
 import type { Database } from "./client";
 import {
   bookingEvents,
+  staff,
   type BookingEventActor,
   type BookingEventContent,
 } from "./schema";
@@ -64,6 +65,45 @@ export async function listBookingTimeline(
       ...({ kind: row.kind, details: row.details } as BookingEventContent),
     }),
   );
+}
+
+/**
+ * The histories of several bookings as staff see them, with who acted, in
+ * one query: oldest first for each booking. A booking with no events maps
+ * to an empty list.
+ */
+export async function listStaffTimelines(
+  db: Database,
+  bookingIds: string[],
+): Promise<Map<string, StaffTimelineEvent[]>> {
+  const timelines = new Map<string, StaffTimelineEvent[]>(
+    bookingIds.map((id) => [id, []]),
+  );
+  if (bookingIds.length === 0) return timelines;
+  const rows = await db
+    .select({
+      bookingId: bookingEvents.bookingId,
+      kind: bookingEvents.kind,
+      actor: bookingEvents.actor,
+      details: bookingEvents.details,
+      createdAt: bookingEvents.createdAt,
+      staffName: staff.name,
+    })
+    .from(bookingEvents)
+    .leftJoin(staff, eq(staff.id, bookingEvents.staffId))
+    .where(inArray(bookingEvents.bookingId, bookingIds))
+    .orderBy(asc(bookingEvents.createdAt), asc(bookingEvents.id));
+  for (const row of rows) {
+    timelines.get(row.bookingId)?.push({
+      ...toTimelineEvent({
+        at: row.createdAt,
+        actor: row.actor,
+        ...({ kind: row.kind, details: row.details } as BookingEventContent),
+      }),
+      staffName: row.staffName,
+    });
+  }
+  return timelines;
 }
 
 /** One recorded event as its guest sees it. */

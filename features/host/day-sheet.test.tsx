@@ -25,6 +25,7 @@ function booking(overrides: Partial<DayBooking>): DayBooking {
     arrival: null,
     markedBy: null,
     source: "online",
+    guestProfileId: null,
     ...overrides,
   };
 }
@@ -181,6 +182,27 @@ describe("DaySheet arrivals", () => {
       within(rowOf("Waiting")).queryByText(/^by /),
     ).not.toBeInTheDocument();
     expect(within(rowOf("Orphan")).queryByText(/^by /)).not.toBeInTheDocument();
+  });
+
+  it("links each guest with a profile to it", () => {
+    const profileId = "0b5c6a3e-2f1d-4c8b-9e7a-1d2c3b4a5f60";
+    render(
+      <DaySheet
+        sheet={sheet({
+          bookings: [
+            booking({ guestName: "Alex Doe", guestProfileId: profileId }),
+            booking({ guestName: "Pat", source: "walk_in" }),
+          ],
+        })}
+      />,
+    );
+
+    expect(
+      within(rowOf("Alex Doe")).getByRole("link", { name: "Alex Doe" }),
+    ).toHaveAttribute("href", `/host/guests/${profileId}`);
+    expect(
+      within(rowOf("Pat")).queryByRole("link", { name: "Pat" }),
+    ).not.toBeInTheDocument();
   });
 
   it("tags walk-ins", () => {

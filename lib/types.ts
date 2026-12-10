@@ -151,6 +151,11 @@ export type DayBooking = {
   guestPhone: string;
   /** Special requests; empty for none. */
   notes: string;
+  /**
+   * The guest's CRM profile, found by the booking's email; `null` for a
+   * booking without one, such as a walk-in.
+   */
+  guestProfileId: string | null;
 };
 
 /**
@@ -296,6 +301,73 @@ export type BookingTimelineEvent = {
   /** Which mark was undone. */
   | { kind: "arrival_undone"; undid: "seated" | "no_show" }
 );
+
+/**
+ * A booking's history as staff see it: like {@link BookingTimelineEvent},
+ * plus which staff member acted, where one did (`null` for the guest, or
+ * once that member's account has been removed).
+ */
+export type StaffTimelineEvent = BookingTimelineEvent & {
+  staffName: string | null;
+};
+
+/** A guest as the restaurant's staff see them: the CRM's guest profile. */
+export type GuestProfile = {
+  id: string;
+  /** In lower case: every booking made with it, in any case, is theirs. */
+  email: string;
+  /** From their latest booking. */
+  name: string;
+  /** The latest phone number they gave; empty if they never gave one. */
+  phone: string;
+  /** Whether they have a guest account with this email, confirmed. */
+  hasAccount: boolean;
+  /** When the profile began: their first booking, as an ISO timestamp. */
+  since: string;
+  stats: GuestProfileStats;
+  /** Their latest bookings, newest first; at most `GUEST_PROFILE_BOOKINGS` (lib/crm/rules.ts). */
+  bookings: GuestProfileBooking[];
+};
+
+/** Counts over all of a guest's bookings, worked out by the database. */
+export type GuestProfileStats = {
+  /** Confirmed and cancelled bookings (not holds). */
+  bookings: number;
+  /** Confirmed, not marked, and not yet started at their location. */
+  upcoming: number;
+  /** Bookings a host marked seated. */
+  visits: number;
+  noShows: number;
+  cancellations: number;
+  /** Over bookings that weren't cancelled, to one decimal; `null` if none. */
+  averagePartySize: number | null;
+  /** Where most of their bookings that weren't cancelled are; `null` if none. */
+  favouriteLocation: LocationId | null;
+  /** Days of their first and latest visits (`YYYY-MM-DD`); `null` if none. */
+  firstVisit: string | null;
+  lastVisit: string | null;
+};
+
+/** One of a guest's bookings on their profile, with its history. */
+export type GuestProfileBooking = {
+  id: string;
+  /** Without the `HW-` prefix. */
+  reference: string;
+  locationId: LocationId;
+  /** The location's IANA timezone, for showing when things happened. */
+  timeZone: string;
+  /** `YYYY-MM-DD` and `HH:mm`, at the location. */
+  date: string;
+  time: string;
+  partySize: number;
+  status: "confirmed" | "cancelled";
+  arrival: "seated" | "no_show" | null;
+  /** The name it was booked under, which can differ between bookings. */
+  guestName: string;
+  /** Special requests; empty for none. */
+  notes: string;
+  timeline: StaffTimelineEvent[];
+};
 
 /**
  * Counts attempts per key in a fixed time window, e.g. hold requests per

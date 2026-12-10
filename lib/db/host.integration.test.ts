@@ -21,7 +21,13 @@ import {
   localToday,
   markArrival,
 } from "./host";
-import { bookings, diningTables, locations, staff } from "./schema";
+import {
+  bookings,
+  diningTables,
+  guestProfiles,
+  locations,
+  staff,
+} from "./schema";
 import { seed } from "./seed";
 
 const { db, close } = connectTestDb();
@@ -165,8 +171,35 @@ describe("listDayBookings", () => {
       arrival: null,
       markedBy: null,
       source: "online",
+      guestProfileId: null,
     });
     expect(day[0].notes).toBe("");
+  });
+
+  it("links each booking made with an email to the guest's profile", async () => {
+    const tables = await tablesAt("downtown");
+    const id = await addBooking("downtown", tables.T1, { guestName: "Alex" });
+    await addBooking("downtown", tables.T2, { guestName: "No email" });
+    await db
+      .update(bookings)
+      .set({ guestEmail: "Alex@Example.com" })
+      .where(eq(bookings.id, id));
+    const [profile] = await db
+      .select()
+      .from(guestProfiles)
+      .where(eq(guestProfiles.email, "alex@example.com"));
+
+    const day = await listDayBookings(db, {
+      locationId: "downtown",
+      date: FRIDAY,
+    });
+
+    expect(
+      day.map(({ guestName, guestProfileId }) => [guestName, guestProfileId]),
+    ).toEqual([
+      ["Alex", profile.id],
+      ["No email", null],
+    ]);
   });
 
   it("includes cancelled bookings but never holds", async () => {

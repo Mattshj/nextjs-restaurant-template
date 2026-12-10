@@ -243,6 +243,43 @@ export const bookings = pgTable(
   ],
 );
 
+/**
+ * One row per email that bookings have been made with: the restaurant's
+ * view of a guest, for staff (the CRM). It holds no contact details of its
+ * own: bookings keep theirs, and a profile finds its bookings by
+ * `lower(guest_email)` (the `bookings_guest_email_idx` index), so a
+ * profile can never disagree with them. Independent of guest accounts:
+ * most guests never make one, and deleting one leaves the profile.
+ *
+ * Kept in step by the `bookings_guest_profile` trigger (custom migration
+ * `drizzle/0019_guest_profiles_trigger.sql`): any booking written with an
+ * email, by any code path, creates the profile if it's missing, with
+ * `ON CONFLICT DO NOTHING` so concurrent bookings for a new email make
+ * one. The same migration backfills profiles for existing bookings.
+ */
+export const guestProfiles = pgTable(
+  "guest_profiles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("guest_profiles_email_unique").on(table.email),
+    // Bookings match it with lower(guest_email), so it's stored that way.
+    check(
+      "guest_profiles_email_lower_case",
+      sql`${table.email} = lower(${table.email})`,
+    ),
+    check(
+      "guest_profiles_email_length",
+      sql`char_length(${table.email}) between 1 and 254`,
+    ),
+  ],
+);
+
 /** Emails about a booking; each row of these kinds names its booking. */
 export const bookingEmailKinds = [
   "booking_confirmed",

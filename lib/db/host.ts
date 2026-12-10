@@ -26,7 +26,13 @@ import type { DayBooking, LocationId } from "@/lib/types";
 
 import { recordBookingEvent } from "./booking-events";
 import type { Database } from "./client";
-import { bookings, diningTables, locations, staff } from "./schema";
+import {
+  bookings,
+  diningTables,
+  guestProfiles,
+  locations,
+  staff,
+} from "./schema";
 import {
   LAST_MINUTE,
   REFERENCE_ATTEMPTS,
@@ -68,9 +74,15 @@ export async function listDayBookings(
       guestName: bookings.guestName,
       guestPhone: bookings.guestPhone,
       notes: bookings.notes,
+      guestProfileId: guestProfiles.id,
     })
     .from(bookings)
     .innerJoin(diningTables, eq(diningTables.id, bookings.tableId))
+    // On guest_profiles_email_unique; the trigger keeps one for each email.
+    .leftJoin(
+      guestProfiles,
+      eq(guestProfiles.email, sql`lower(${bookings.guestEmail})`),
+    )
     .leftJoin(staff, eq(staff.id, bookings.arrivalMarkedBy))
     .where(
       and(
@@ -97,6 +109,7 @@ export async function listDayBookings(
     guestName: row.guestName ?? "",
     guestPhone: row.guestPhone ?? "",
     notes: row.notes ?? "",
+    guestProfileId: row.guestProfileId,
   }));
 }
 
