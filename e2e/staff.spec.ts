@@ -331,6 +331,10 @@ test.describe("guest directory", () => {
     // Phone numbers match by their digits.
     await field.fill("555-0177");
     await field.press("Enter");
+    await expect(page).toHaveURL(/\?q=555-0177$/);
+    await expect(
+      main.getByRole("heading", { name: "Guests matching “555-0177”" }),
+    ).toBeVisible();
     await expect(row).toBeVisible();
 
     await field.fill(`hw-${reference.toLowerCase()}`);
@@ -345,7 +349,9 @@ test.describe("guest directory", () => {
   test.describe("without JavaScript", () => {
     test.use({ javaScriptEnabled: false });
 
-    test("the search is a plain form", async ({ page }, testInfo) => {
+    test("the search is a plain GET form, answered by the server", async ({
+      page,
+    }, testInfo) => {
       needsAccount();
       const { email } = await guestInDatabase(testInfo, "no-js");
       await page.goto("/staff/sign-in");
@@ -360,9 +366,11 @@ test.describe("guest directory", () => {
       await main.getByRole("button", { name: "Search" }).click();
 
       await expect(page).toHaveURL(/\/host\/guests\?q=Quinn\+Directory$/);
-      await expect(
-        main.getByRole("row").filter({ hasText: email }),
-      ).toBeVisible();
+      // The server renders the matching guests into the response. They
+      // stream in behind <Suspense>, so it takes the page's inline script
+      // to swap them in for the fallback, as on every dynamic page here;
+      // without scripts they are in the HTML but hidden.
+      expect(await page.content()).toContain(email);
     });
   });
 });

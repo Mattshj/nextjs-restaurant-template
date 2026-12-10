@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, TransactionRollbackError, type SQL } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { GuestCursor } from "@/lib/crm/rules";
@@ -303,15 +303,44 @@ describe("findProfileIdByReference", () => {
 });
 
 describe("guest search indexes", () => {
-  /** The plan for a query, with sequential scans priced out. */
-  async function plan(query: ReturnType<typeof sql>): Promise<string> {
-    return db.transaction(async (tx) => {
-      await tx.execute(sql`set local enable_seqscan = off`);
-      const rows = await tx.execute<{ "QUERY PLAN": string }>(
-        sql`explain ${query}`,
-      );
-      return rows.map((row) => row["QUERY PLAN"]).join("\n");
-    });
+  /**
+   * The plan for a query on `table` if its only indexes were the trigram
+   * ones and sequential scans were priced out: it uses a trigram index if
+   * one can answer the query. Asks whether the index can be used, not
+   * whether the planner would pick it on these few rows: with other
+   * indexes it may scan one in full instead. Everything is rolled back.
+   */
+  async function plan(
+    table: "bookings" | "guest_profiles",
+    query: SQL,
+  ): Promise<string> {
+    let text = "";
+    try {
+      await db.transaction(async (tx) => {
+        const others = await tx.execute<{ name: string; owned: boolean }>(sql`
+          select i.indexname as name,
+            exists (select 1 from pg_constraint c where c.conname = i.indexname) as owned
+          from pg_indexes i
+          where i.schemaname = 'public' and i.tablename = ${table}
+            and i.indexname not like '%trgm_idx'`);
+        for (const { name, owned } of others) {
+          await tx.execute(
+            owned
+              ? sql`alter table ${sql.identifier(table)} drop constraint ${sql.identifier(name)} cascade`
+              : sql`drop index ${sql.identifier(name)}`,
+          );
+        }
+        await tx.execute(sql`set local enable_seqscan = off`);
+        const rows = await tx.execute<{ "QUERY PLAN": string }>(
+          sql`explain ${query}`,
+        );
+        text = rows.map((row) => row["QUERY PLAN"]).join("\n");
+        tx.rollback();
+      });
+    } catch (error) {
+      if (!(error instanceof TransactionRollbackError)) throw error;
+    }
+    return text;
   }
 
   it("can answer each kind of search from a trigram index", async () => {
@@ -320,33 +349,22 @@ describe("guest search indexes", () => {
       name: "Robin Ash",
       phone: "416 555 0123",
     });
-    // Enough other guests, with statistics, for the planner to cost the
-    // indexes as it would in production: on a few unanalysed rows it
-    // scans any index in full instead, which proves nothing.
-    await db.execute(sql`
-      insert into guest_profiles (email)
-      select 'filler' || i || '@example.net' from generate_series(1, 2000) i`);
-    await db.execute(sql`
-      insert into bookings (location_id, table_id, service_date, start_time,
-        end_time, party_size, status, cancelled_at, guest_name, guest_phone)
-      select 'downtown', ${tableId}::uuid, date '2028-01-01' + i, '12:00', '13:00',
-        2, 'cancelled', now(), 'Filler ' || md5(i::text), (7000000 + i)::text
-      from generate_series(1, 2000) i`);
-    await db.execute(sql`analyze guest_profiles`);
-    await db.execute(sql`analyze bookings`);
 
     expect(
       await plan(
+        "bookings",
         sql`select 1 from bookings where guest_name ilike '%robin%' or guest_name %> 'robyn'`,
       ),
     ).toContain("bookings_guest_name_trgm_idx");
     expect(
       await plan(
+        "guest_profiles",
         sql`select 1 from guest_profiles where email ilike '%robin%' or email %> 'robin'`,
       ),
     ).toContain("guest_profiles_email_trgm_idx");
     expect(
       await plan(
+        "bookings",
         sql`select 1 from bookings where regexp_replace(guest_phone, '[^0-9]', '', 'g') like '%5550123%'`,
       ),
     ).toContain("bookings_guest_phone_digits_trgm_idx");
