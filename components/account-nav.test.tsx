@@ -16,6 +16,7 @@ const signedIn: Guest = {
   name: "Alex Doe",
   email: "alex@example.com",
   emailVerified: true,
+  phone: null,
 };
 
 beforeEach(() => {

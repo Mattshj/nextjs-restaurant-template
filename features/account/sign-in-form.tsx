@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useId } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FORGOT_PASSWORD_PATH } from "@/lib/accounts/rules";
 
 import { guestSignInAction, type GuestSignInState } from "./actions";
 import { labelClass } from "./styles";
@@ -59,6 +61,12 @@ export function GuestSignInForm({
           aria-invalid={invalid}
           aria-describedby={describedBy}
         />
+        <Link
+          href={FORGOT_PASSWORD_PATH}
+          className="self-start text-sm font-semibold text-cream underline underline-offset-4"
+        >
+          Forgot your password?
+        </Link>
       </div>
 
       {state.message && (

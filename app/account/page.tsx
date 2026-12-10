@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 
 import { Button } from "@/components/ui/button";
 import { AccountBookings } from "@/features/account/account-bookings";
 import { guestSignOutAction } from "@/features/account/actions";
 import { getMyBookings } from "@/lib/accounts";
+import { ACCOUNT_SETTINGS_PATH } from "@/lib/accounts/rules";
 
 export const metadata: Metadata = {
   title: "Your account",
@@ -47,11 +49,16 @@ async function Account() {
           Signed in as <strong className="font-semibold">{guest.name}</strong>{" "}
           <span className="text-muted-foreground">· {guest.email}</span>
         </p>
-        <form action={guestSignOutAction}>
-          <Button type="submit" variant="outline">
-            Sign out
+        <div className="flex flex-wrap items-center gap-3">
+          <Button asChild variant="outline">
+            <Link href={ACCOUNT_SETTINGS_PATH}>Account settings</Link>
           </Button>
-        </form>
+          <form action={guestSignOutAction}>
+            <Button type="submit" variant="outline">
+              Sign out
+            </Button>
+          </form>
+        </div>
       </div>
       <p className="max-w-2xl text-muted-foreground">
         Bookings made with {guest.email} appear here, including any from before

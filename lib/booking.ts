@@ -277,6 +277,16 @@ export const GUEST_EMAIL_MAX = 254;
 export const GUEST_NOTES_MAX = 500;
 
 /**
+ * Whether `phone` looks like a phone number: 7–15 digits (the
+ * international maximum), written with spaces, dashes, dots, brackets or a
+ * leading `+`.
+ */
+export function isPhoneNumber(phone: string): boolean {
+  const digits = phone.replace(/\D/g, "").length;
+  return /^\+?[\d\s().-]+$/.test(phone) && digits >= 7 && digits <= 15;
+}
+
+/**
  * Validates guest details, in the form and again on the server.
  *
  * - Name: required, up to {@link GUEST_NAME_MAX} characters.
@@ -316,14 +326,9 @@ export function validateGuestDetails(input: GuestDetails): {
     errors.email = "Enter an email address like name@example.com.";
   }
 
-  const digits = details.phone.replace(/\D/g, "").length;
   if (!details.phone) {
     errors.phone = "Enter a phone number, in case we need to reach you.";
-  } else if (
-    !/^\+?[\d\s().-]+$/.test(details.phone) ||
-    digits < 7 ||
-    digits > 15
-  ) {
+  } else if (!isPhoneNumber(details.phone)) {
     errors.phone = "Enter a phone number with 7 to 15 digits.";
   }
 
