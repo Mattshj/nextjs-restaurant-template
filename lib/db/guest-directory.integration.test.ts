@@ -320,6 +320,20 @@ describe("guest search indexes", () => {
       name: "Robin Ash",
       phone: "416 555 0123",
     });
+    // Enough other guests, with statistics, for the planner to cost the
+    // indexes as it would in production: on a few unanalysed rows it
+    // scans any index in full instead, which proves nothing.
+    await db.execute(sql`
+      insert into guest_profiles (email)
+      select 'filler' || i || '@example.net' from generate_series(1, 2000) i`);
+    await db.execute(sql`
+      insert into bookings (location_id, table_id, service_date, start_time,
+        end_time, party_size, status, cancelled_at, guest_name, guest_phone)
+      select 'downtown', ${tableId}::uuid, date '2028-01-01' + i, '12:00', '13:00',
+        2, 'cancelled', now(), 'Filler ' || md5(i::text), (7000000 + i)::text
+      from generate_series(1, 2000) i`);
+    await db.execute(sql`analyze guest_profiles`);
+    await db.execute(sql`analyze bookings`);
 
     expect(
       await plan(
