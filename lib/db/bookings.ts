@@ -38,6 +38,8 @@ import {
 import type {
   AvailabilityRequest,
   BookingService,
+  BookingSlot,
+  BookingTimelineEvent,
   BookingChange,
   BookingLookup,
   ConfirmedBooking,
@@ -62,6 +64,7 @@ import {
   onFirstFreeTable,
   overlappingBookings,
 } from "./seating";
+import { listBookingTimeline, recordBookingEvent } from "./booking-events";
 import { enqueueBookingEmail } from "./outbox";
 import {
   bookings,
@@ -348,7 +351,8 @@ export function createDatabaseBookingService(
       try {
         // One statement: only a hold that is still live becomes a booking,
         // so a hold can't expire, be released or be confirmed twice midway.
-        // The confirmation email is queued in the same transaction.
+        // The confirmation email and the booking's first event are written
+        // in the same transaction.
         const confirmed = await db.transaction(async (tx) => {
           const [row] = await tx
             .update(bookings)
@@ -404,6 +408,14 @@ export function createDatabaseBookingService(
             bookingId: booking.id,
             recipient: details.email,
             details: emailDetails(booking),
+          });
+          await recordBookingEvent(tx, {
+            bookingId: booking.id,
+            at: current,
+            actor: "guest",
+            staffId: null,
+            kind: "confirmed",
+            details: {},
           });
           return booking;
         });
@@ -575,16 +587,25 @@ export function createDatabaseBookingService(
         recipient: email,
         details: emailDetails(changed),
       });
+      await recordBookingEvent(tx, {
+        bookingId: id,
+        at: current,
+        actor: "guest",
+        staffId: null,
+        kind: "changed",
+        details: { from: slotOf(booking), to: slotOf(changed) },
+      });
       return changed;
     });
   }
 
   async function cancelBooking(lookup: BookingLookup): Promise<ManagedBooking> {
     const { id, booking, email } = await findChangeable(lookup);
+    const current = now();
     return db.transaction(async (tx) => {
       const [row] = await tx
         .update(bookings)
-        .set({ status: "cancelled", cancelledAt: now() })
+        .set({ status: "cancelled", cancelledAt: current })
         .where(
           and(
             eq(bookings.id, id),
@@ -601,6 +622,14 @@ export function createDatabaseBookingService(
         recipient: email,
         details: emailDetails(booking),
       });
+      await recordBookingEvent(tx, {
+        bookingId: id,
+        at: current,
+        actor: "guest",
+        staffId: null,
+        kind: "cancelled",
+        details: {},
+      });
       const cancelled: ManagedBooking = {
         ...booking,
         status: "cancelled",
@@ -608,6 +637,13 @@ export function createDatabaseBookingService(
       };
       return cancelled;
     });
+  }
+
+  async function getBookingTimeline(
+    lookup: BookingLookup,
+  ): Promise<BookingTimelineEvent[]> {
+    const { id } = await findOwned(lookup);
+    return listBookingTimeline(db, id);
   }
 
   return {
@@ -620,7 +656,14 @@ export function createDatabaseBookingService(
     getTimesForChange,
     changeBooking,
     cancelBooking,
+    getBookingTimeline,
   };
+}
+
+/** A booking's date, time and party size, for its history. */
+function slotOf(booking: { request: HoldRequest }): BookingSlot {
+  const { date, time, partySize } = booking.request;
+  return { date, time, partySize };
 }
 
 /** What an email about a booking says, as the booking stands now. */

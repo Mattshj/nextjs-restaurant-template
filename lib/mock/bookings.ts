@@ -30,6 +30,8 @@ import type {
   BookingService,
   BookingChange,
   BookingLookup,
+  BookingSlot,
+  BookingTimelineEvent,
   ConfirmedBooking,
   GuestDetails,
   HoldClient,
@@ -72,6 +74,9 @@ type MockAvailabilityOptions = {
  *   start.
  * - A client can have at most {@link MAX_LIVE_HOLDS_PER_CLIENT} live
  *   holds, as with the database service.
+ * - Confirming, changing and cancelling are recorded in each booking's
+ *   history, as the database service records them. The mock has no
+ *   hosts, so nothing is ever marked by the restaurant.
  *
  * Dates and times use the machine's own timezone; the database service
  * uses each location's.
@@ -96,6 +101,8 @@ export function createMockBookingService({
   const holders = new Map<string, string>();
   /** Confirmed and cancelled bookings, by id. Confirmed ones keep their slot. */
   const confirmed = new Map<string, MockBooking>();
+  /** Each booking's history, oldest first, by booking id. */
+  const histories = new Map<string, BookingTimelineEvent[]>();
   let holdCount = 0;
 
   async function getAvailability(
@@ -187,6 +194,7 @@ export function createMockBookingService({
       email: details.email,
       status: "confirmed",
     });
+    record(booking.id, { kind: "confirmed" });
     return booking;
   }
 
@@ -277,7 +285,9 @@ export function createMockBookingService({
     ) {
       throw new SlotUnavailableError("That time is no longer available.");
     }
+    const from = slotOf(booking.request);
     booking.request = request;
+    record(booking.id, { kind: "changed", from, to: slotOf(request) });
     return toManaged(booking);
   }
 
@@ -285,7 +295,28 @@ export function createMockBookingService({
     await wait(delayMs);
     const booking = findChangeable(lookup);
     booking.status = "cancelled";
+    record(booking.id, { kind: "cancelled" });
     return toManaged(booking);
+  }
+
+  /** Adds a guest's event to a booking's history, at the clock's time. */
+  function record(
+    bookingId: string,
+    event:
+      | { kind: "confirmed" | "cancelled" }
+      | { kind: "changed"; from: BookingSlot; to: BookingSlot },
+  ) {
+    const history = histories.get(bookingId) ?? [];
+    history.push({ ...event, at: now().toISOString(), by: "guest" });
+    histories.set(bookingId, history);
+  }
+
+  async function getBookingTimeline(
+    lookup: BookingLookup,
+  ): Promise<BookingTimelineEvent[]> {
+    await wait(delayMs);
+    const booking = findOwned(lookup);
+    return [...(histories.get(booking.id) ?? [])];
   }
 
   return {
@@ -298,7 +329,13 @@ export function createMockBookingService({
     getTimesForChange,
     changeBooking,
     cancelBooking,
+    getBookingTimeline,
   };
+}
+
+/** A booking's date, time and party size, for its history. */
+function slotOf({ date, time, partySize }: HoldRequest) {
+  return { date, time, partySize };
 }
 
 function isSameSlot(a: HoldRequest, b: HoldRequest) {

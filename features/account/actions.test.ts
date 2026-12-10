@@ -25,6 +25,7 @@ import {
   cancelAccountBookingAction,
   changeAccountBookingAction,
   findTimesForAccountChangeAction,
+  getAccountBookingHistoryAction,
   guestSignInAction,
   guestSignOutAction,
   requestNewLinkAction,
@@ -53,6 +54,7 @@ const bookingService = {
   getTimesForChange: vi.fn(),
   changeBooking: vi.fn(),
   cancelBooking: vi.fn(),
+  getBookingTimeline: vi.fn(),
 };
 const manageLimiter = {
   consume: vi.fn<(key: string) => Promise<boolean>>(),
@@ -470,5 +472,65 @@ describe("account booking actions", () => {
       await changeAccountBookingAction("7K3Q9P", { date: 4 }),
     ).toMatchObject({ ok: false, error: "invalid-request" });
     expect(bookingService.changeBooking).not.toHaveBeenCalled();
+  });
+});
+
+describe("getAccountBookingHistoryAction", () => {
+  const history = [
+    { kind: "confirmed", by: "guest", at: "2026-12-04T17:02:00.000Z" },
+  ];
+
+  it("reads the history with the reference and the session's email, never another", async () => {
+    bookingService.getBookingTimeline.mockResolvedValue(history);
+
+    expect(await getAccountBookingHistoryAction("hw-7k3q9p")).toEqual({
+      ok: true,
+      value: history,
+    });
+    expect(bookingService.getBookingTimeline).toHaveBeenCalledWith({
+      reference: "7K3Q9P",
+      email: "alex@example.com",
+    });
+    expect(manageLimiter.consume).toHaveBeenCalledWith(CLIENT_KEY);
+  });
+
+  it("answers another guest's booking as not found", async () => {
+    bookingService.getBookingTimeline.mockRejectedValue(
+      new BookingNotFoundError(BOOKING_NOT_FOUND_MESSAGE),
+    );
+
+    expect(await getAccountBookingHistoryAction("ZZZZZZ")).toEqual({
+      ok: false,
+      error: "booking-not-found",
+      message: BOOKING_NOT_FOUND_MESSAGE,
+    });
+  });
+
+  it("sends a signed-out guest to sign in before doing anything", async () => {
+    signedIn = null;
+
+    await expect(getAccountBookingHistoryAction("7K3Q9P")).rejects.toThrow(
+      new Redirect("/sign-in"),
+    );
+    expect(manageLimiter.consume).not.toHaveBeenCalled();
+    expect(bookingService.getBookingTimeline).not.toHaveBeenCalled();
+  });
+
+  it("counts towards the manage limit, and stops once over it", async () => {
+    manageLimiter.consume.mockResolvedValue(false);
+
+    expect(await getAccountBookingHistoryAction("7K3Q9P")).toMatchObject({
+      ok: false,
+      error: "too-many-attempts",
+    });
+    expect(bookingService.getBookingTimeline).not.toHaveBeenCalled();
+  });
+
+  it("refuses something that isn't a reference, without asking the service", async () => {
+    expect(await getAccountBookingHistoryAction({ id: 1 })).toMatchObject({
+      ok: false,
+      error: "invalid-request",
+    });
+    expect(bookingService.getBookingTimeline).not.toHaveBeenCalled();
   });
 });

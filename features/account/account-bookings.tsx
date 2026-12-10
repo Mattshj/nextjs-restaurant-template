@@ -22,18 +22,19 @@ import {
 } from "@/lib/booking";
 import { locations } from "@/lib/data/locations";
 import { bookAgainHref, bookingHref } from "@/lib/data/site";
-import type { BookingChangeService, ManagedBooking } from "@/lib/types";
+import type { AccountBookingService, ManagedBooking } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-import { accountChangeService } from "./account-service";
+import { accountBookingService } from "./account-service";
+import { BookingHistory } from "./booking-history";
 
 type AccountBookingsProps = {
   /** The guest's bookings, from the server. */
   bookings: ManagedBooking[];
   /** The guest's verified email, which their bookings were made with. */
   email: string;
-  /** Change and cancel: Server Actions by default; tests inject their own. */
-  service?: BookingChangeService;
+  /** Change, cancel and history: Server Actions by default; tests inject their own. */
+  service?: AccountBookingService;
 };
 
 type Open = { reference: string; mode: "change" | "cancel" };
@@ -48,7 +49,7 @@ type Notice = { reference: string; message: string; request: number };
 export function AccountBookings({
   bookings: initial,
   email,
-  service = accountChangeService,
+  service = accountBookingService,
 }: AccountBookingsProps) {
   const [bookings, setBookings] = useState(initial);
   const [open, setOpen] = useState<Open | null>(null);
@@ -177,7 +178,7 @@ function BookingCard({
   mode: "view" | "change" | "cancel";
   notice: string | null;
   focusRequest: number;
-  service: BookingChangeService;
+  service: AccountBookingService;
   onOpen: (mode: "change" | "cancel") => void;
   onClose: () => void;
   onChanged: (booking: ManagedBooking) => void;
@@ -296,6 +297,15 @@ function BookingCard({
           </Button>
         </div>
       )}
+
+      {/* Remounted when the booking changes, so it loads afresh. */}
+      <BookingHistory
+        key={`${booking.status} ${booking.request.date} ${booking.request.time} ${booking.request.partySize}`}
+        reference={booking.reference}
+        email={email}
+        service={service}
+        dark={upcoming}
+      />
 
       {mode === "change" && (
         <ChangeBookingForm

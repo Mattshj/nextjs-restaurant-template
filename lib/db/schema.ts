@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   check,
   date,
@@ -17,6 +18,8 @@ import {
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
+
+import type { BookingEventKind, BookingSlot } from "@/lib/types";
 
 /**
  * Database schema for the booking engine. Migrations in `drizzle/` are
@@ -372,6 +375,111 @@ export const emailOutbox = pgTable(
       sql`(${table.kind} in (${sql.raw(
         bookingEmailKinds.map((kind) => `'${kind}'`).join(", "),
       )})) = (${table.bookingId} is not null)`,
+    ),
+  ],
+);
+
+/** Every kind of booking event, in the order a booking's life runs. */
+export const bookingEventKinds = [
+  "confirmed",
+  "changed",
+  "cancelled",
+  "walk_in",
+  "seated",
+  "no_show",
+  "arrival_undone",
+] as const satisfies readonly BookingEventKind[];
+
+/** Events only a host makes: marking arrivals and seating walk-ins. */
+export const staffEventKinds = [
+  "walk_in",
+  "seated",
+  "no_show",
+  "arrival_undone",
+] as const satisfies readonly BookingEventKind[];
+
+/** What happened to a booking. New types, rather than values on others. */
+export const bookingEventKind = pgEnum("booking_event_kind", bookingEventKinds);
+/** Who did it: the guest, or a member of staff. */
+export const bookingActor = pgEnum("booking_actor", ["guest", "staff"]);
+
+/** An event's kind with the details it carries, which go together. */
+export type BookingEventContent =
+  | {
+      kind: Exclude<BookingEventKind, "changed" | "arrival_undone">;
+      details: Record<string, never>;
+    }
+  | { kind: "changed"; details: { from: BookingSlot; to: BookingSlot } }
+  | {
+      kind: "arrival_undone";
+      details: { undid: "seated" | "no_show" };
+    };
+
+/**
+ * Who made an event. A staff event names the member of staff until their
+ * account is removed.
+ */
+export type BookingEventActor =
+  | { actor: "guest"; staffId: null }
+  | { actor: "staff"; staffId: string | null };
+
+/**
+ * Append-only history of each booking (lib/db/booking-events.ts). Every
+ * change to a booking writes its event in the same transaction, so a
+ * change is never made without its event, nor an event recorded for a
+ * change that rolled back. Holds have none: a booking's history starts
+ * when it is confirmed, or seated as a walk-in.
+ *
+ * `id` is an identity column, so events made in the same instant still
+ * have an order.
+ */
+export const bookingEvents = pgTable(
+  "booking_events",
+  {
+    id: bigint("id", { mode: "number" })
+      .primaryKey()
+      .generatedAlwaysAsIdentity(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .references(() => bookings.id, { onDelete: "cascade" }),
+    kind: bookingEventKind("kind").notNull(),
+    actor: bookingActor("actor").notNull(),
+    /**
+     * The member of staff who made it, for staff events only. Null if
+     * their account has since been removed: the event stays.
+     */
+    staffId: uuid("staff_id").references((): AnyPgColumn => staff.id, {
+      onDelete: "set null",
+    }),
+    details: jsonb("details")
+      .$type<BookingEventContent["details"]>()
+      .notNull()
+      .default({}),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    // A booking's history is always read whole, in order.
+    index("booking_events_booking_idx").on(table.bookingId, table.createdAt),
+    // Only staff events name a member of staff.
+    check(
+      "booking_events_staff_actor",
+      sql`${table.staffId} is null or ${table.actor} = 'staff'`,
+    ),
+    // Marking arrivals and seating walk-ins is for staff only.
+    check(
+      "booking_events_staff_kinds",
+      sql`${table.kind} not in (${sql.raw(
+        staffEventKinds.map((kind) => `'${kind}'`).join(", "),
+      )}) or ${table.actor} = 'staff'`,
+    ),
+    // A change records where the booking moved from and to. The `?&` on the
+    // keys comes first: a missing key would make jsonb_typeof null, and a
+    // check that comes out null passes.
+    check(
+      "booking_events_changed_details",
+      sql`${table.kind} <> 'changed' or (${table.details} ?& array['from', 'to'] and jsonb_typeof(${table.details} -> 'from') = 'object' and jsonb_typeof(${table.details} -> 'to') = 'object' and (${table.details} -> 'from') ?& array['date', 'time', 'partySize'] and (${table.details} -> 'to') ?& array['date', 'time', 'partySize'])`,
     ),
   ],
 );

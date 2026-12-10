@@ -228,7 +228,47 @@ export type BookingService = {
    * with a signed-in guest's verified email.
    */
   listBookingsForEmail(email: string): Promise<ManagedBooking[]>;
+  /**
+   * A booking's history, oldest first: when it was made, moved,
+   * cancelled, and marked by the restaurant. Found like
+   * {@link BookingService.findBooking}; staff appear only as "the
+   * restaurant".
+   *
+   * @throws {BookingNotFoundError} if nothing matches both reference and
+   *   email.
+   */
+  getBookingTimeline(lookup: BookingLookup): Promise<BookingTimelineEvent[]>;
 };
+
+/** What happened to a booking, as its history records it. */
+export type BookingEventKind =
+  | "confirmed"
+  | "changed"
+  | "cancelled"
+  | "seated"
+  | "no_show"
+  | "arrival_undone"
+  | "walk_in";
+
+/** A booking's date, time and party size, at one point in its history. */
+export type BookingSlot = Pick<HoldRequest, "date" | "time" | "partySize">;
+
+/**
+ * One entry in a booking's history, as its guest sees it. `by` is the
+ * guest or "the restaurant": never which member of staff.
+ */
+export type BookingTimelineEvent = {
+  /** When it happened, as an ISO 8601 timestamp. */
+  at: string;
+  by: "guest" | "restaurant";
+} & (
+  | {
+      kind: Exclude<BookingEventKind, "changed" | "arrival_undone">;
+    }
+  | { kind: "changed"; from: BookingSlot; to: BookingSlot }
+  /** Which mark was undone. */
+  | { kind: "arrival_undone"; undid: "seated" | "no_show" }
+);
 
 /**
  * Counts attempts per key in a fixed time window, e.g. hold requests per
@@ -262,3 +302,10 @@ export type BookingChangeService = Pick<
 /** The part of {@link BookingService} the manage-booking page uses. */
 export type ManageBookingService = BookingChangeService &
   Pick<BookingService, "findBooking">;
+
+/**
+ * The part of {@link BookingService} a guest's account page uses: change,
+ * cancel, and each booking's history.
+ */
+export type AccountBookingService = BookingChangeService &
+  Pick<BookingService, "getBookingTimeline">;

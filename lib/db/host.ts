@@ -24,6 +24,7 @@ import {
 } from "@/lib/host/rules";
 import type { DayBooking, LocationId } from "@/lib/types";
 
+import { recordBookingEvent } from "./booking-events";
 import type { Database } from "./client";
 import { bookings, diningTables, locations, staff } from "./schema";
 import {
@@ -145,6 +146,8 @@ const UUID_PATTERN =
  *   been given to someone else since.
  * - The update only applies if the booking is still as the host saw it,
  *   so two hosts marking at once can't overwrite each other.
+ * - Each mark, or undo, is recorded in the booking's history with who
+ *   made it, in the same transaction.
  *
  * @throws {HostActionError} saying why, if it can't be done.
  */
@@ -198,7 +201,7 @@ export async function markArrival(
   try {
     const updated = await db.transaction(async (tx) => {
       if (rejoinsTable) await lockTable(tx, row.tableId);
-      return tx
+      const rows = await tx
         .update(bookings)
         .set(
           removeWalkIn
@@ -225,6 +228,21 @@ export async function markArrival(
           ),
         )
         .returning({ id: bookings.id });
+      if (rows.length > 0) {
+        const by = { bookingId, at: now, actor: "staff", staffId } as const;
+        await recordBookingEvent(
+          tx,
+          arrival === null
+            ? // Checked above: there was a mark to undo.
+              {
+                ...by,
+                kind: "arrival_undone",
+                details: { undid: row.arrival! },
+              }
+            : { ...by, kind: arrival, details: {} },
+        );
+      }
+      return rows;
     });
     if (updated.length === 0) {
       throw new HostActionError(BOOKING_CHANGED_MESSAGE);
@@ -245,7 +263,8 @@ export type SeatedWalkIn = { id: string; table: string; endTime: string };
  * from now until the end of a normal seating (or until midnight, if that
  * comes first). It's recorded as a confirmed, seated booking from the
  * `walk_in` source, so it blocks its table like any other and the same
- * constraint referees a race with an online booking.
+ * constraint referees a race with an online booking. Its history starts
+ * with a `walk_in` event naming the host.
  *
  * @throws {HostActionError} if the details are invalid, it's too late in
  *   the day, or no table is free.
@@ -323,31 +342,44 @@ export async function addWalkIn(
 
   for (let attempt = 1; ; attempt++) {
     try {
-      const row = await db.transaction((tx) =>
-        onFirstFreeTable(tx, [...labels.keys()], async (write, tableId) => {
-          await clearExpiredHolds(write, tableId, seating, endTime, now);
-          const [inserted] = await write
-            .insert(bookings)
-            .values({
-              locationId,
-              tableId,
-              serviceDate: seating.date,
-              startTime: seating.time,
-              endTime,
-              partySize,
-              status: "confirmed",
-              source: "walk_in",
-              arrival: "seated",
-              arrivalMarkedAt: now,
-              arrivalMarkedBy: staffId,
-              reference: generateReference(),
-              guestName: name,
-              confirmedAt: now,
-            })
-            .returning({ id: bookings.id, tableId: bookings.tableId });
-          return inserted;
-        }),
-      );
+      const row = await db.transaction(async (tx) => {
+        const seated = await onFirstFreeTable(
+          tx,
+          [...labels.keys()],
+          async (write, tableId) => {
+            await clearExpiredHolds(write, tableId, seating, endTime, now);
+            const [inserted] = await write
+              .insert(bookings)
+              .values({
+                locationId,
+                tableId,
+                serviceDate: seating.date,
+                startTime: seating.time,
+                endTime,
+                partySize,
+                status: "confirmed",
+                source: "walk_in",
+                arrival: "seated",
+                arrivalMarkedAt: now,
+                arrivalMarkedBy: staffId,
+                reference: generateReference(),
+                guestName: name,
+                confirmedAt: now,
+              })
+              .returning({ id: bookings.id, tableId: bookings.tableId });
+            return inserted;
+          },
+        );
+        await recordBookingEvent(tx, {
+          bookingId: seated.id,
+          at: now,
+          actor: "staff",
+          staffId,
+          kind: "walk_in",
+          details: {},
+        });
+        return seated;
+      });
       return { id: row.id, table: labels.get(row.tableId) ?? "", endTime };
     } catch (error) {
       if (error instanceof SlotUnavailableError) {
