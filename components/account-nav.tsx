@@ -1,15 +1,17 @@
 import Link from "next/link";
 
-import { MobileNav } from "@/components/mobile-nav";
+import { MobileNavLink } from "@/components/mobile-nav";
 import { getCurrentGuest } from "@/lib/accounts";
 import { accountLink, signInLink } from "@/lib/data/site";
 import type { NavLink } from "@/lib/types";
 
 /*
  * The header's account link: "Sign in", or "Your account" for a signed-in
- * guest. Reading the session makes it per request, so each piece sits in
+ * guest. Reading the session makes it per request, so each link sits in
  * `<Suspense>` with the "Sign in" version as its fallback, and the rest of
- * every page stays prerendered.
+ * every page stays prerendered. Only the links wait: anything with state,
+ * such as the mobile drawer, stays outside the boundary, or it would be
+ * remounted (and closed) when the session arrives.
  */
 
 async function currentAccountLink(): Promise<NavLink> {
@@ -34,7 +36,7 @@ export async function CurrentHeaderAccountLink() {
   return <HeaderAccountLink link={await currentAccountLink()} />;
 }
 
-/** {@link MobileNav} with the account link for whoever is signed in. */
-export async function CurrentMobileNav() {
-  return <MobileNav accountLink={await currentAccountLink()} />;
+/** The drawer's account link for whoever is signed in. */
+export async function CurrentMobileNavLink() {
+  return <MobileNavLink link={await currentAccountLink()} />;
 }

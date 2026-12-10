@@ -1,6 +1,13 @@
 "use client";
 
-import { useRef, useState, type MouseEvent } from "react";
+import {
+  createContext,
+  useContext,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MenuIcon } from "lucide-react";
@@ -24,12 +31,17 @@ import type { NavLink } from "@/lib/types";
  * position when it closes, which would cancel the jump to an in-page anchor
  * such as `/#locations`. So a link click closes the drawer first, and the
  * navigation runs once it has fully closed.
+ *
+ * The account link depends on who is signed in, so the header passes it in
+ * as a slot inside `<Suspense>`. Only the link waits for the session: the
+ * drawer itself is never swapped out, so a menu opened before the session
+ * is read stays open.
  */
 export function MobileNav({
-  accountLink = signInLink,
+  accountLink = <MobileNavLink link={signInLink} />,
 }: {
-  /** "Sign in", or "Your account" for a signed-in guest. */
-  accountLink?: NavLink;
+  /** A {@link MobileNavLink}: "Sign in", or "Your account" for a guest. */
+  accountLink?: ReactNode;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -73,17 +85,12 @@ export function MobileNav({
         </div>
         <nav aria-label="Main">
           <ul className="flex flex-col gap-1">
-            {[...mainNav, accountLink].map((item) => (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  onClick={navigateAfterClose}
-                  className="-mx-3 block rounded-lg px-3 py-3 text-lg font-medium hover:bg-foreground/5"
-                >
-                  {item.label}
-                </Link>
-              </li>
-            ))}
+            <NavigateAfterClose value={navigateAfterClose}>
+              {mainNav.map((item) => (
+                <MobileNavLink key={item.href} link={item} />
+              ))}
+              {accountLink}
+            </NavigateAfterClose>
           </ul>
         </nav>
         <Button asChild size="lg" className="mt-auto">
@@ -93,5 +100,26 @@ export function MobileNav({
         </Button>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** How a drawer link click closes the drawer before navigating. */
+const NavigateAfterClose = createContext<
+  ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined
+>(undefined);
+
+/** A link in the {@link MobileNav} drawer's list. */
+export function MobileNavLink({ link }: { link: NavLink }) {
+  const navigateAfterClose = useContext(NavigateAfterClose);
+  return (
+    <li>
+      <Link
+        href={link.href}
+        onClick={navigateAfterClose}
+        className="-mx-3 block rounded-lg px-3 py-3 text-lg font-medium hover:bg-foreground/5"
+      >
+        {link.label}
+      </Link>
+    </li>
   );
 }

@@ -3,10 +3,10 @@ import { Suspense } from "react";
 
 import {
   CurrentHeaderAccountLink,
-  CurrentMobileNav,
+  CurrentMobileNavLink,
   HeaderAccountLink,
 } from "@/components/account-nav";
-import { MobileNav } from "@/components/mobile-nav";
+import { MobileNav, MobileNavLink } from "@/components/mobile-nav";
 import { Button } from "@/components/ui/button";
 import { Wordmark } from "@/components/wordmark";
 import { bookingHref, mainNav, signInLink } from "@/lib/data/site";
@@ -44,9 +44,13 @@ export function SiteHeader() {
           <Link href={bookingHref}>Book a table</Link>
         </Button>
         <div className="lg:hidden">
-          <Suspense fallback={<MobileNav />}>
-            <CurrentMobileNav />
-          </Suspense>
+          <MobileNav
+            accountLink={
+              <Suspense fallback={<MobileNavLink link={signInLink} />}>
+                <CurrentMobileNavLink />
+              </Suspense>
+            }
+          />
         </div>
       </div>
     </header>
