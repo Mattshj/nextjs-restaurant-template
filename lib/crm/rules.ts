@@ -100,6 +100,21 @@ const ALERT_TAGS: readonly GuestTag[] = [
 export type GuestBadge = { label: string; tone: "alert" | "warning" | "info" };
 
 /**
+ * A guest's tags as badges: those a host should act on first, as alerts,
+ * then the rest, each group in display order.
+ */
+export function tagBadges(tags: readonly GuestTag[]): GuestBadge[] {
+  return [
+    ...tags
+      .filter((tag) => ALERT_TAGS.includes(tag))
+      .map((tag) => ({ label: GUEST_TAG_LABELS[tag], tone: "alert" as const })),
+    ...tags
+      .filter((tag) => !ALERT_TAGS.includes(tag))
+      .map((tag) => ({ label: GUEST_TAG_LABELS[tag], tone: "info" as const })),
+  ];
+}
+
+/**
  * What the day sheet says about a guest beside their name: their tags
  * (those to act on first), which visit this is, and past no-shows.
  *
@@ -111,17 +126,8 @@ export function guestBadges(guest: {
   visitsBefore: number;
   noShowsBefore: number;
 }): GuestBadge[] {
-  const alerts = guest.tags.filter((tag) => ALERT_TAGS.includes(tag));
-  const others = guest.tags.filter((tag) => !ALERT_TAGS.includes(tag));
   const badges: GuestBadge[] = [
-    ...alerts.map((tag) => ({
-      label: GUEST_TAG_LABELS[tag],
-      tone: "alert" as const,
-    })),
-    ...others.map((tag) => ({
-      label: GUEST_TAG_LABELS[tag],
-      tone: "info" as const,
-    })),
+    ...tagBadges(guest.tags),
     {
       label:
         guest.visitsBefore === 0
@@ -137,4 +143,75 @@ export function guestBadges(guest: {
     });
   }
   return badges;
+}
+
+/** Where staff find guests. */
+export const GUEST_DIRECTORY_PATH = "/host/guests";
+
+/** Guests per page of the directory. */
+export const GUEST_DIRECTORY_PAGE_SIZE = 25;
+
+/** The longest search, in characters; anything longer is cut. */
+export const GUEST_QUERY_MAX = 100;
+
+/**
+ * Digits a search needs before it's matched against phone numbers too, so
+ * "4" doesn't find every guest with a 4 in their number.
+ */
+export const PHONE_SEARCH_MIN_DIGITS = 3;
+
+/**
+ * Narrows untrusted input (`?q=`) to a search: trimmed, inner spaces
+ * collapsed and cut to {@link GUEST_QUERY_MAX} characters. Empty is "every
+ * guest".
+ */
+export function parseGuestQuery(value: unknown): string {
+  const text = Array.isArray(value) ? value[0] : value;
+  return typeof text === "string"
+    ? text.trim().replace(/\s+/g, " ").slice(0, GUEST_QUERY_MAX)
+    : "";
+}
+
+/**
+ * Where a page of the directory starts: after the guest with this sort key
+ * (their last visit, or `0001-01-01` if they haven't visited) and id.
+ */
+export type GuestCursor = { lastVisit: string; id: string };
+
+/** A cursor for the URL, e.g. `2026-11-02_<uuid>`. */
+export function formatGuestCursor({ lastVisit, id }: GuestCursor): string {
+  return `${lastVisit}_${id}`;
+}
+
+/**
+ * Narrows untrusted input (`?cursor=`) to a cursor.
+ *
+ * @returns `null` if it isn't one, which means the first page.
+ */
+export function parseGuestCursor(value: unknown): GuestCursor | null {
+  const text = Array.isArray(value) ? value[0] : value;
+  if (typeof text !== "string") return null;
+  const match = /^(\d{4}-\d{2}-\d{2})_(.+)$/.exec(text);
+  const id = match ? parseCrmId(match[2]) : null;
+  return match && id ? { lastVisit: match[1], id } : null;
+}
+
+/** The directory for a search, from its first page or from a cursor. */
+export function guestDirectoryHref({
+  query = "",
+  cursor,
+}: { query?: string; cursor?: string } = {}): string {
+  const params = new URLSearchParams();
+  if (query) params.set("q", query);
+  if (cursor) params.set("cursor", cursor);
+  const search = params.toString();
+  return search ? `${GUEST_DIRECTORY_PATH}?${search}` : GUEST_DIRECTORY_PATH;
+}
+
+/**
+ * A search as a pattern for `ILIKE '%…%'`, with `%`, `_` and `\` matched
+ * as themselves.
+ */
+export function containsPattern(query: string): string {
+  return `%${query.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
 }

@@ -325,6 +325,25 @@ export type StaffTimelineEvent = BookingTimelineEvent & {
   staffName: string | null;
 };
 
+/** One guest in the staff directory: who they are and how they come. */
+export type GuestListing = {
+  /** Their profile's id. */
+  id: string;
+  /** From their latest booking. */
+  name: string;
+  /** In lower case. */
+  email: string;
+  /** Bookings a host marked seated, and marked a no-show. */
+  visits: number;
+  noShows: number;
+  /** The last day they were seated, `YYYY-MM-DD`; `null` if never. */
+  lastVisit: string | null;
+  /** Staff tags, in display order. */
+  tags: GuestProfileTag["tag"][];
+  /** Their soonest booking that hasn't started; `null` if none. */
+  nextBooking: { locationId: LocationId; date: string; time: string } | null;
+};
+
 /** A guest as the restaurant's staff see them: the CRM's guest profile. */
 export type GuestProfile = {
   id: string;
