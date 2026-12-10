@@ -79,7 +79,7 @@ Staff sign in at `/staff/sign-in` (linked from the footer) to reach the host das
 STAFF_PASSWORD='at least 12 characters' pnpm staff:create --name "Sam Host" --email sam@example.com --role host
 ```
 
-Guests are emailed when a booking is confirmed, changed or cancelled. The email is queued in the database with the booking change, and the background worker sends it; run it alongside the app:
+Guests are emailed when a booking is confirmed, changed or cancelled. The email is queued in the database with the booking change, and the background worker sends it. The worker also sweeps old rows: expired holds, stale rate-limit windows, emails sent over 30 days ago and expired sessions. Run it alongside the app:
 
 ```bash
 pnpm worker   # prints emails to the console until a provider is added (MAILER=log)
@@ -105,7 +105,7 @@ After changing `lib/db/schema.ts`, run `pnpm db:generate --name <change>` and co
 | `pnpm db:migrate`       | Apply migrations (`--test` for the test database)                                                                                   |
 | `pnpm db:seed`          | Load development data                                                                                                               |
 | `pnpm staff:create`     | Create a staff account (`--name`, `--email`, `--role` `host` or `manager`; password from `STAFF_PASSWORD`)                          |
-| `pnpm worker`           | Run the background worker that sends guest emails (`--once` to send what's due and exit)                                            |
+| `pnpm worker`           | Run the background worker that sends guest emails and sweeps old rows (`--once` to do both and exit)                                |
 | `pnpm test:e2e`         | Run Playwright smoke tests against a production build (run `pnpm build` first; first time: `pnpm exec playwright install chromium`) |
 
 ## Photography

@@ -1,13 +1,18 @@
 /**
- * The background worker: sends the emails booking changes queue in the
- * outbox (lib/db/outbox.ts), off the request path, so a slow or failing
- * provider never makes a guest wait.
+ * The background worker, off the request path:
+ * - sends the emails booking changes and guest accounts queue in the
+ *   outbox (lib/db/outbox.ts), so a slow or failing provider never makes
+ *   a guest wait;
+ * - sweeps rows nothing reads any more (lib/db/sweep.ts): old expired
+ *   holds, stale rate-limit windows, old sent emails, expired sessions.
  *
  * Usage:
  *   pnpm worker          run until stopped (Ctrl+C, or SIGTERM from a host)
- *   pnpm worker --once   send what's due now and exit, e.g. from a cron job
+ *   pnpm worker --once   sweep once, send what's due now and exit, e.g.
+ *                        from a cron job
  *
- * Several workers can run at once: each due email goes to one of them.
+ * Several workers can run at once: each due email goes to one of them,
+ * and sweeps skip rows another worker or a request is using.
  * Reads DATABASE_URL, SITE_URL (for links in emails) and MAILER (`log`,
  * the default, prints emails instead of sending them).
  */
@@ -16,11 +21,15 @@ import { parseArgs } from "node:util";
 
 import { createDb, getDatabaseUrl } from "@/lib/db/client";
 import { sendDueEmails } from "@/lib/db/outbox";
+import { sweep } from "@/lib/db/sweep";
 import { getMailer } from "@/lib/email/mailer";
 import { getSiteUrl } from "@/lib/seo";
 
 /** How long to wait when nothing was due, before looking again. */
 const IDLE_POLL_MS = 2000;
+
+/** How often to sweep. Nothing depends on it, so it needn't be often. */
+const SWEEP_INTERVAL_MS = 10 * 60 * 1000;
 
 const { values } = parseArgs({ options: { once: { type: "boolean" } } });
 
@@ -35,9 +44,24 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => stopping.abort());
 }
 
+/** Sweeps, and logs what went, if anything. */
+async function sweepAndLog() {
+  const swept = await sweep(db);
+  const parts = Object.entries(swept)
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => `${count} ${kind}`);
+  if (parts.length > 0) console.log(`Swept: ${parts.join(", ")}.`);
+}
+
 try {
-  console.log("Worker started: sending queued emails.");
+  console.log("Worker started: sending queued emails and sweeping old rows.");
+  await sweepAndLog();
+  let lastSweep = Date.now();
   while (!stopping.signal.aborted) {
+    if (Date.now() - lastSweep >= SWEEP_INTERVAL_MS) {
+      await sweepAndLog();
+      lastSweep = Date.now();
+    }
     const pass = await sendDueEmails(db, mailer, { siteUrl });
     const handled = pass.sent + pass.retrying + pass.failed;
     if (handled > 0) {
