@@ -181,7 +181,8 @@ test.describe("guest profiles", () => {
       onnotice: () => {},
     });
     try {
-      // A retry starts from a clean day.
+      // A retry starts from a clean day, and a guest with no tags or notes.
+      await sql`delete from guest_profiles where email = ${email}`;
       await sql`delete from bookings where location_id = 'riverside' and service_date = ${date}`;
       await sql`
         insert into bookings (location_id, table_id, service_date, start_time,
@@ -197,7 +198,7 @@ test.describe("guest profiles", () => {
     return { date, email };
   }
 
-  test("staff open a guest's profile from the day sheet", async ({
+  test("staff open a guest's profile from the day sheet, and tag it and add a note", async ({
     page,
   }, testInfo) => {
     needsAccount();
@@ -222,6 +223,25 @@ test.describe("guest profiles", () => {
     await expect(
       main.getByRole("heading", { level: 3, name: /· Riverside$/ }),
     ).toBeVisible();
+
+    // Tags and notes, which only staff see.
+    const vip = main.getByRole("button", { name: "VIP" });
+    await expect(vip).toHaveAttribute("aria-pressed", "false");
+    await vip.click();
+    await expect(vip).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      main.getByText(`VIP: added by ${account.name}`, { exact: false }),
+    ).toBeVisible();
+
+    await main.getByLabel("Add a note").fill("Celebrating an anniversary.");
+    await main.getByRole("button", { name: "Add note" }).click();
+    const notes = main.getByRole("list", { name: "Notes" });
+    await expect(notes.getByText("Celebrating an anniversary.")).toBeVisible();
+    await expect(main.getByLabel("Add a note")).toHaveValue("");
+    await notes
+      .getByRole("button", { name: /^Delete your note from / })
+      .click();
+    await expect(main.getByText("No notes yet.")).toBeVisible();
 
     await page.goto("/host/guests/0b5c6a3e-2f1d-4c8b-9e7a-1d2c3b4a5f60");
     await expect(page.getByText("This page could not be found.")).toBeVisible();

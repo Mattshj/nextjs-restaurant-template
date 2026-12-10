@@ -141,6 +141,13 @@
       "when": 1796935770909,
       "tag": "0019_guest_profiles_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796937271808,
+      "tag": "0020_guest_notes_and_tags",
+      "breakpoints": true
     }
   ]
 }
