@@ -4,7 +4,7 @@
 
 Website and booking platform for Hearthwick, a fictional multi-location restaurant group: a concept project by MapleCatch Solutions.
 
-The goal is to show real engineering depth behind a polished restaurant site: a booking engine that handles many users at once, a host dashboard, CRM and analytics. The current stage is the foundation, the homepage and online booking from PostgreSQL: live availability, race-safe table holds with per-guest limits, confirmed bookings with a reference, and a page where guests change or cancel a booking with that reference and their email.
+The goal is to show real engineering depth behind a polished restaurant site: a booking engine that handles many users at once, a host dashboard, CRM and analytics. The current stage is the foundation, the homepage and online booking from PostgreSQL: live availability, race-safe table holds with per-guest limits, confirmed bookings with a reference, and a page where guests change or cancel a booking with that reference and their email. Guests can also create an optional account.
 
 > **Status:** in early development. Features are added through small, reviewed pull requests; see the commit history and closed PRs for progress.
 
@@ -49,9 +49,9 @@ Copy `.env.example` to `.env.local` for local overrides. In every deployed envir
 | `TEST_DATABASE_URL`  | Separate PostgreSQL database for integration tests. Its name must end in `_test`, because the test setup rebuilds its schema.            |
 | `BOOKING_SERVICE`    | `database` (default) or `mock`. `mock` serves availability and bookings from memory, for demos without a database; the e2e tests use it. |
 | `CLIENT_KEY_SECRET`  | Secret for hashing client IP addresses into the keys used by per-client hold limits. Without it, limits reset when the server restarts.  |
-| `BETTER_AUTH_SECRET` | Signs staff session cookies. Required in production.                                                                                     |
+| `BETTER_AUTH_SECRET` | Signs staff and guest session cookies and email verification links. Required in production.                                              |
 | `MAILER`             | How the worker sends email: `log` (default) prints each email instead of sending it, until a provider is added.                          |
-| `BETTER_AUTH_URL`    | Origin staff sign in from. Defaults to `SITE_URL`.                                                                                       |
+| `BETTER_AUTH_URL`    | Origin staff and guests sign in from. Defaults to `SITE_URL`.                                                                            |
 
 ### Database
 
@@ -70,6 +70,8 @@ pnpm db:migrate         # apply migrations to DATABASE_URL
 pnpm db:seed            # load locations, tables and service times
 pnpm test:integration   # rebuilds the test database and runs integration tests
 ```
+
+Guests don't need an account to book, but can create one at `/sign-up`: they confirm their email with the link the worker sends, then sign in at `/sign-in` to `/account`. Guest and staff accounts are separate.
 
 Staff sign in at `/staff/sign-in` (linked from the footer) to reach the host dashboard at `/host`, which lists each location's bookings by day. On today's sheet, hosts mark guests seated or no-shows (a no-show frees the table) and seat walk-ins at the smallest free table. There is no public sign-up; create an account with:
 
@@ -116,9 +118,10 @@ The food and room photos in `assets/photos/` were generated with AI (Figma's ima
 app/              Routes, root layout and design tokens (globals.css)
 components/ui/    shadcn/ui components, restyled to Hearthwick
 components/       Shared layout pieces (header, footer, section header)
-features/         Feature code: home sections, booking panel, manage booking, staff sign-in
+features/         Feature code: home sections, booking panel, manage booking, staff sign-in, guest accounts
 lib/              Types, content, booking rules and utilities
 lib/auth/         Staff authentication (Better Auth) and the staff data access layer
+lib/accounts/     Guest accounts (a separate Better Auth instance) and the guest data access layer
 lib/email/        Guest emails (bookings and accounts): their content and the mailer that sends them
 lib/host/         Host dashboard data (staff only)
 lib/mock/         In-memory booking service, for unit tests and demos
