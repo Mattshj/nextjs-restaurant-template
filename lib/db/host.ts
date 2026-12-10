@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import {
   GUEST_NAME_MAX,
@@ -22,7 +23,7 @@ import {
   noTableMessage,
   type ArrivalMark,
 } from "@/lib/host/rules";
-import type { DayBooking, LocationId } from "@/lib/types";
+import type { DayBooking, DayGuest, LocationId } from "@/lib/types";
 
 import { recordBookingEvent } from "./booking-events";
 import type { Database } from "./client";
@@ -30,6 +31,7 @@ import {
   bookings,
   diningTables,
   guestProfiles,
+  guestProfileTags,
   locations,
   staff,
 } from "./schema";
@@ -54,11 +56,40 @@ import {
 /**
  * Every confirmed or cancelled booking at a location on a date, by start
  * time then table. Holds are left out: they aren't bookings yet.
+ *
+ * Each booking made with an email brings its guest's profile: their tags,
+ * and how many times they came and didn't come before this booking (by
+ * day and time, at any location), so a host sees "3rd visit" or "2 past
+ * no-shows" at a glance. One query: the profile is a join on its unique
+ * email, the history a lateral aggregate over the guest's other bookings
+ * (on the `lower(guest_email)` index), and the tags a subquery, so the
+ * sheet never makes a query per row.
  */
 export async function listDayBookings(
   db: Database,
   { locationId, date }: { locationId: LocationId; date: string },
 ): Promise<DayBooking[]> {
+  const earlier = alias(bookings, "earlier");
+  const history = db
+    .select({
+      visits:
+        sql<number>`(count(*) filter (where ${earlier.arrival} = 'seated'))::int`.as(
+          "visits",
+        ),
+      noShows:
+        sql<number>`(count(*) filter (where ${earlier.arrival} = 'no_show'))::int`.as(
+          "no_shows",
+        ),
+    })
+    .from(earlier)
+    .where(
+      and(
+        sql`lower(${earlier.guestEmail}) = ${guestProfiles.email}`,
+        sql`(${earlier.serviceDate}, ${earlier.startTime}) < (${bookings.serviceDate}, ${bookings.startTime})`,
+      ),
+    )
+    .as("history");
+
   const rows = await db
     .select({
       id: bookings.id,
@@ -75,6 +106,12 @@ export async function listDayBookings(
       guestPhone: bookings.guestPhone,
       notes: bookings.notes,
       guestProfileId: guestProfiles.id,
+      // text[]: the driver parses it, where an array of an enum it can't.
+      tags: sql<
+        string[]
+      >`coalesce((select array_agg(${guestProfileTags.tag}::text order by ${guestProfileTags.tag}) from ${guestProfileTags} where ${guestProfileTags.profileId} = ${guestProfiles.id}), '{}')`,
+      visitsBefore: history.visits,
+      noShowsBefore: history.noShows,
     })
     .from(bookings)
     .innerJoin(diningTables, eq(diningTables.id, bookings.tableId))
@@ -83,6 +120,7 @@ export async function listDayBookings(
       guestProfiles,
       eq(guestProfiles.email, sql`lower(${bookings.guestEmail})`),
     )
+    .leftJoinLateral(history, sql`true`)
     .leftJoin(staff, eq(staff.id, bookings.arrivalMarkedBy))
     .where(
       and(
@@ -110,6 +148,13 @@ export async function listDayBookings(
     guestPhone: row.guestPhone ?? "",
     notes: row.notes ?? "",
     guestProfileId: row.guestProfileId,
+    guest: row.guestProfileId
+      ? {
+          tags: row.tags as DayGuest["tags"],
+          visitsBefore: row.visitsBefore ?? 0,
+          noShowsBefore: row.noShowsBefore ?? 0,
+        }
+      : null,
   }));
 }
 

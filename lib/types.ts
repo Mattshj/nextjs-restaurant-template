@@ -156,6 +156,20 @@ export type DayBooking = {
    * booking without one, such as a walk-in.
    */
   guestProfileId: string | null;
+  /** What the guest's profile says, for badges; `null` without a profile. */
+  guest: DayGuest | null;
+};
+
+/** A guest on the day sheet, from their profile. */
+export type DayGuest = {
+  /** Their staff tags, in display order. */
+  tags: GuestProfileTag["tag"][];
+  /**
+   * Their bookings before this one (by day and time, at any location)
+   * that a host marked seated, and marked a no-show.
+   */
+  visitsBefore: number;
+  noShowsBefore: number;
 };
 
 /**

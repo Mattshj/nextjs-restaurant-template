@@ -26,6 +26,7 @@ function booking(overrides: Partial<DayBooking>): DayBooking {
     markedBy: null,
     source: "online",
     guestProfileId: null,
+    guest: null,
     ...overrides,
   };
 }
@@ -202,6 +203,49 @@ describe("DaySheet arrivals", () => {
     ).toHaveAttribute("href", `/host/guests/${profileId}`);
     expect(
       within(rowOf("Pat")).queryByRole("link", { name: "Pat" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows what a guest's profile says, as part of the row's name", () => {
+    render(
+      <DaySheet
+        sheet={sheet({
+          bookings: [
+            booking({
+              guestName: "Alex Doe",
+              guestProfileId: "0b5c6a3e-2f1d-4c8b-9e7a-1d2c3b4a5f60",
+              guest: {
+                tags: ["vip", "allergy"],
+                visitsBefore: 2,
+                noShowsBefore: 1,
+              },
+            }),
+            booking({
+              guestName: "New Guest",
+              guestProfileId: "1b5c6a3e-2f1d-4c8b-9e7a-1d2c3b4a5f60",
+              guest: { tags: [], visitsBefore: 0, noShowsBefore: 0 },
+            }),
+            booking({
+              guestName: "Called Off",
+              status: "cancelled",
+              guestProfileId: "2b5c6a3e-2f1d-4c8b-9e7a-1d2c3b4a5f60",
+              guest: { tags: ["vip"], visitsBefore: 4, noShowsBefore: 0 },
+            }),
+          ],
+        })}
+      />,
+    );
+
+    const alex = rowOf("Alex Doe");
+    expect(alex).toHaveAccessibleName(
+      /Alex Doe.*Allergy.*VIP.*3rd visit.*1 past no-show/,
+    );
+    expect(
+      within(rowOf("New Guest")).getByText("First visit"),
+    ).toBeInTheDocument();
+    // Cancelled bookings stay plain: the guest isn't coming.
+    expect(
+      within(rowOf("Called Off")).queryByText("VIP"),
     ).not.toBeInTheDocument();
   });
 

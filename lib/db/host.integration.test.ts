@@ -25,6 +25,7 @@ import {
   bookings,
   diningTables,
   guestProfiles,
+  guestProfileTags,
   locations,
   staff,
 } from "./schema";
@@ -56,6 +57,7 @@ async function addBooking(
     end = "21:00",
     status = "confirmed",
     guestName = "Alex Doe",
+    email = null,
     notes = null,
     arrival = null,
     holdExpiresAt = new Date("2026-12-04T23:10:00Z"),
@@ -65,6 +67,7 @@ async function addBooking(
     end?: string;
     status?: "held" | "confirmed" | "cancelled";
     guestName?: string;
+    email?: string | null;
     notes?: string | null;
     arrival?: "seated" | "no_show" | null;
     holdExpiresAt?: Date;
@@ -84,6 +87,7 @@ async function addBooking(
       holdExpiresAt: held ? holdExpiresAt : null,
       reference: held ? null : `REF${String(++references).padStart(3, "0")}`,
       guestName: held ? null : guestName,
+      guestEmail: held ? null : email,
       guestPhone: held ? null : "416 555 0199",
       notes,
       confirmedAt: held ? null : CONFIRMED_AT,
@@ -172,6 +176,7 @@ describe("listDayBookings", () => {
       markedBy: null,
       source: "online",
       guestProfileId: null,
+      guest: null,
     });
     expect(day[0].notes).toBe("");
   });
@@ -200,6 +205,83 @@ describe("listDayBookings", () => {
       ["Alex", profile.id],
       ["No email", null],
     ]);
+  });
+
+  it("brings each guest's tags, and their visits and no-shows before this booking", async () => {
+    await db.delete(guestProfiles);
+    const downtown = await tablesAt("downtown");
+    const riverside = await tablesAt("riverside");
+    const email = "alex@example.com";
+    // Before Friday evening: a visit, a no-show elsewhere, a cancellation,
+    // and a visit earlier the same day.
+    await addBooking("downtown", downtown.T1, {
+      date: "2026-11-20",
+      email,
+      arrival: "seated",
+    });
+    await addBooking("riverside", riverside.T1, {
+      date: "2026-11-27",
+      email: "ALEX@example.com",
+      arrival: "no_show",
+    });
+    await addBooking("downtown", downtown.T1, {
+      date: "2026-11-28",
+      email,
+      status: "cancelled",
+    });
+    await addBooking("downtown", downtown.T2, {
+      start: "12:00",
+      end: "14:00",
+      email,
+      guestName: "Alex at lunch",
+      arrival: "seated",
+    });
+    // Friday evening, then a visit after it, which doesn't count.
+    await addBooking("downtown", downtown.T1, { email, guestName: "Alex" });
+    await addBooking("downtown", downtown.T1, {
+      date: "2026-12-11",
+      email,
+      arrival: "seated",
+    });
+    await addBooking("downtown", downtown.T3, { guestName: "No email" });
+    const [profile] = await db
+      .select()
+      .from(guestProfiles)
+      .where(eq(guestProfiles.email, email));
+    await db.insert(guestProfileTags).values([
+      { profileId: profile.id, tag: "allergy" },
+      { profileId: profile.id, tag: "vip" },
+    ]);
+
+    const day = await listDayBookings(db, {
+      locationId: "downtown",
+      date: FRIDAY,
+    });
+
+    expect(day.map(({ guestName, guest }) => [guestName, guest])).toEqual([
+      [
+        "Alex at lunch",
+        { tags: ["vip", "allergy"], visitsBefore: 1, noShowsBefore: 1 },
+      ],
+      ["Alex", { tags: ["vip", "allergy"], visitsBefore: 2, noShowsBefore: 1 }],
+      ["No email", null],
+    ]);
+  });
+
+  it("calls a guest with no history a first visit, with no tags", async () => {
+    await db.delete(guestProfiles);
+    const tables = await tablesAt("downtown");
+    await addBooking("downtown", tables.T1, {
+      email: "new@example.com",
+      guestName: "New",
+    });
+
+    const [row] = await listDayBookings(db, {
+      locationId: "downtown",
+      date: FRIDAY,
+    });
+
+    expect(row.guest).toEqual({ tags: [], visitsBefore: 0, noShowsBefore: 0 });
   });
 
   it("includes cancelled bookings but never holds", async () => {

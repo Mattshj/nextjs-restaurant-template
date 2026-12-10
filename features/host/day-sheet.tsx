@@ -8,7 +8,11 @@ import {
   formatTime,
   parseIsoDate,
 } from "@/lib/booking";
-import { guestProfileHref } from "@/lib/crm/rules";
+import {
+  guestBadges,
+  guestProfileHref,
+  type GuestBadge,
+} from "@/lib/crm/rules";
 import { locations } from "@/lib/data/locations";
 import type { DaySheet as DaySheetData } from "@/lib/host";
 import type { DayBooking } from "@/lib/types";
@@ -131,6 +135,9 @@ export function DaySheet({ sheet }: { sheet: DaySheetData }) {
                           </Badge>
                         )}
                       </span>
+                      {booking.guest && !cancelled && (
+                        <GuestBadges badges={guestBadges(booking.guest)} />
+                      )}
                       <span className="block text-sm text-muted-foreground">
                         {booking.guestPhone && (
                           <>
@@ -181,6 +188,32 @@ export function DaySheet({ sheet }: { sheet: DaySheetData }) {
         </div>
       )}
     </section>
+  );
+}
+
+const badgeVariants = {
+  alert: "primary",
+  warning: "secondary",
+  info: "subtle",
+} as const;
+
+/**
+ * What the guest's profile says, as text badges (never colour alone):
+ * tags to act on first, which visit this is, and past no-shows. They sit
+ * in the row header, so they are part of the row's name for screen
+ * readers.
+ */
+function GuestBadges({ badges }: { badges: GuestBadge[] }) {
+  return (
+    <ul className="mt-1.5 flex flex-wrap gap-1.5">
+      {badges.map((badge) => (
+        <li key={badge.label}>
+          <Badge variant={badgeVariants[badge.tone]} size="sm">
+            {badge.label}
+          </Badge>
+        </li>
+      ))}
+    </ul>
   );
 }
 
