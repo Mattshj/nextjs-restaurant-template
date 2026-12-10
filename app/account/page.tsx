@@ -3,9 +3,9 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { Button } from "@/components/ui/button";
-import { AccountBookings } from "@/features/account/account-bookings";
+import { AccountDashboard } from "@/features/account/account-dashboard";
 import { guestSignOutAction } from "@/features/account/actions";
-import { getMyBookings } from "@/lib/accounts";
+import { getAccountOverview } from "@/lib/accounts";
 import { ACCOUNT_SETTINGS_PATH } from "@/lib/accounts/rules";
 
 export const metadata: Metadata = {
@@ -17,8 +17,9 @@ export const metadata: Metadata = {
 };
 
 /**
- * A signed-in guest's account: their bookings, found by their verified
- * email, with change and cancel. The heading is in the static shell; the
+ * A signed-in guest's account: their next booking, a few counts, and
+ * their bookings under tabs, found by their verified email, with change
+ * and cancel. The heading is in the static shell; the
  * rest depends on who is signed in, so it streams in behind `<Suspense>`,
  * and anyone else is sent to `/sign-in`.
  */
@@ -40,7 +41,7 @@ export default function AccountPage() {
 }
 
 async function Account() {
-  const { guest, bookings } = await getMyBookings();
+  const { guest, bookings, stats } = await getAccountOverview();
 
   return (
     <>
@@ -64,7 +65,12 @@ async function Account() {
         Bookings made with {guest.email} appear here, including any from before
         you had an account.
       </p>
-      <AccountBookings bookings={bookings} email={guest.email} />
+      <AccountDashboard
+        bookings={bookings}
+        email={guest.email}
+        stats={stats}
+        memberSince={guest.createdAt}
+      />
     </>
   );
 }

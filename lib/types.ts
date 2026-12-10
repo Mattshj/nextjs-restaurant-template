@@ -229,6 +229,13 @@ export type BookingService = {
    */
   listBookingsForEmail(email: string): Promise<ManagedBooking[]>;
   /**
+   * What a guest's account says about the bookings made with this email
+   * (any case): how many are coming up, how many visits, and their
+   * favourite location. Like {@link BookingService.listBookingsForEmail},
+   * only ever called with a signed-in guest's verified email.
+   */
+  getGuestStats(email: string): Promise<GuestStats>;
+  /**
    * A booking's history, oldest first: when it was made, moved,
    * cancelled, and marked by the restaurant. Found like
    * {@link BookingService.findBooking}; staff appear only as "the
@@ -238,6 +245,20 @@ export type BookingService = {
    *   email.
    */
   getBookingTimeline(lookup: BookingLookup): Promise<BookingTimelineEvent[]>;
+};
+
+/** Counts from a guest's bookings, for their account's overview. */
+export type GuestStats = {
+  /** Bookings that can still be changed: confirmed and not yet started. */
+  upcoming: number;
+  /** Bookings a host marked seated: the times the guest came in. */
+  visits: number;
+  /**
+   * The location with the most confirmed bookings, once it has two or
+   * more; `null` until then. A tie goes to the one booked for the latest
+   * day.
+   */
+  favouriteLocation: LocationId | null;
 };
 
 /** What happened to a booking, as its history records it. */

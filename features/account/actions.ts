@@ -1,6 +1,7 @@
 "use server";
 
 import { APIError } from "better-auth/api";
+import { refresh } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -284,11 +285,14 @@ export async function changeAccountBookingAction(
   change: unknown,
 ): Promise<ActionResult<ManagedBooking>> {
   const guest = await requireGuest();
-  return toActionResult(() => {
+  return toActionResult(async () => {
     const parsed = parseBookingChange(change);
-    return withOwnBooking(guest, reference, (lookup) =>
+    const changed = await withOwnBooking(guest, reference, (lookup) =>
       getBookingService().changeBooking(lookup, parsed),
     );
+    // The account's counts come from the server: read them again.
+    refresh();
+    return changed;
   });
 }
 
@@ -301,11 +305,14 @@ export async function cancelAccountBookingAction(
   reference: unknown,
 ): Promise<ActionResult<ManagedBooking>> {
   const guest = await requireGuest();
-  return toActionResult(() =>
-    withOwnBooking(guest, reference, (lookup) =>
+  return toActionResult(async () => {
+    const cancelled = await withOwnBooking(guest, reference, (lookup) =>
       getBookingService().cancelBooking(lookup),
-    ),
-  );
+    );
+    // The account's counts come from the server: read them again.
+    refresh();
+    return cancelled;
+  });
 }
 
 /**

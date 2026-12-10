@@ -244,6 +244,7 @@ describe("getSavedGuestDetailsAction", () => {
     email: "alex@example.com",
     emailVerified: true,
     phone: null,
+    createdAt: new Date("2026-11-01T12:00:00Z"),
   };
 
   it("gives a signed-in guest's details, with an empty phone if unset", async () => {

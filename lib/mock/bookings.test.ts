@@ -550,3 +550,88 @@ describe("mock getBookingTimeline", () => {
     expect(await service.getBookingTimeline(lookup)).toHaveLength(1);
   });
 });
+
+describe("mock getGuestStats", () => {
+  const guest = {
+    name: "Alex Doe",
+    email: "alex@example.com",
+    phone: "416 555 0199",
+    notes: "",
+  };
+
+  /** Books the first `count` open times, at a location and date, for `email`. */
+  async function bookTimes(
+    service: ReturnType<typeof serviceAt>,
+    request: AvailabilityRequest,
+    count: number,
+    email = guest.email,
+  ) {
+    const slots = await service.getAvailability(request);
+    const booked = [];
+    for (const slot of slots.slice(0, count)) {
+      const hold = await service.holdTable({ ...request, time: slot.time });
+      booked.push(await service.confirmBooking(hold.id, { ...guest, email }));
+    }
+    return booked;
+  }
+
+  it("counts one email's bookings, in any case, and no one else's", async () => {
+    const service = serviceAt(noon);
+    const [first] = await bookTimes(service, tomorrowForTwo, 2);
+    await bookTimes(service, { ...tomorrowForTwo, locationId: "riverside" }, 1);
+    await bookTimes(
+      service,
+      { ...tomorrowForTwo, locationId: "riverside", date: "2026-11-27" },
+      3,
+      "someone@example.com",
+    );
+
+    expect(await service.getGuestStats("ALEX@example.com")).toEqual({
+      upcoming: 3,
+      visits: 0,
+      favouriteLocation: tomorrowForTwo.locationId,
+    });
+
+    // Cancelled bookings aren't coming up, and don't make a favourite.
+    await service.cancelBooking({
+      reference: first.reference,
+      email: guest.email,
+    });
+    expect(await service.getGuestStats(guest.email)).toEqual({
+      upcoming: 2,
+      visits: 0,
+      favouriteLocation: null,
+    });
+    expect(await service.getGuestStats("nobody@example.com")).toEqual({
+      upcoming: 0,
+      visits: 0,
+      favouriteLocation: null,
+    });
+  });
+
+  it("stops counting a booking as upcoming once it has started", async () => {
+    let clock = noon;
+    const service = createMockBookingService({ now: () => clock, delayMs: 0 });
+    const [booking] = await bookTimes(service, tomorrowForTwo, 1);
+    expect((await service.getGuestStats(guest.email)).upcoming).toBe(1);
+
+    const [hours, minutes] = booking.request.time.split(":").map(Number);
+    clock = new Date(2026, 10, 26, hours, minutes);
+
+    expect((await service.getGuestStats(guest.email)).upcoming).toBe(0);
+  });
+
+  it("breaks a tie for favourite with the latest day booked", async () => {
+    const service = serviceAt(noon);
+    await bookTimes(service, { ...tomorrowForTwo, date: "2026-11-27" }, 2);
+    await bookTimes(
+      service,
+      { ...tomorrowForTwo, locationId: "riverside", date: "2026-11-28" },
+      2,
+    );
+
+    expect((await service.getGuestStats(guest.email)).favouriteLocation).toBe(
+      "riverside",
+    );
+  });
+});

@@ -8,7 +8,7 @@ import { cache } from "react";
 import { getDb } from "@/lib/db";
 import { getSiteUrl } from "@/lib/seo";
 import { getBookingService } from "@/lib/services";
-import type { ManagedBooking } from "@/lib/types";
+import type { GuestStats, ManagedBooking } from "@/lib/types";
 
 import { createGuestAuth, type GuestAuth } from "./config";
 import {
@@ -25,6 +25,8 @@ export type Guest = {
   emailVerified: boolean;
   /** Optional, and only ever set from the account settings. */
   phone: string | null;
+  /** When the account was made. */
+  createdAt: Date;
 };
 
 let auth: GuestAuth | undefined;
@@ -65,8 +67,8 @@ export const getCurrentGuest = cache(async (): Promise<Guest | null> => {
     headers: requestHeaders,
   });
   if (!session) return null;
-  const { id, name, email, emailVerified, phone } = session.user;
-  return { id, name, email, emailVerified, phone: phone ?? null };
+  const { id, name, email, emailVerified, phone, createdAt } = session.user;
+  return { id, name, email, emailVerified, phone: phone ?? null, createdAt };
 });
 
 /**
@@ -94,4 +96,23 @@ export async function getMyBookings(): Promise<{
   const guest = await requireGuest();
   const bookings = await getBookingService().listBookingsForEmail(guest.email);
   return { guest, bookings };
+}
+
+/**
+ * Everything the account page shows: the signed-in guest, their bookings
+ * (as {@link getMyBookings}) and the counts at a glance, all for their
+ * verified email, from the session only.
+ */
+export async function getAccountOverview(): Promise<{
+  guest: Guest;
+  bookings: ManagedBooking[];
+  stats: GuestStats;
+}> {
+  // Checked once per request: getMyBookings reuses this session.
+  const guest = await requireGuest();
+  const [{ bookings }, stats] = await Promise.all([
+    getMyBookings(),
+    getBookingService().getGuestStats(guest.email),
+  ]);
+  return { guest, bookings, stats };
 }

@@ -46,7 +46,13 @@ vi.mock("@/lib/accounts", () => ({
   getGuestAuth: () => ({ api }),
   requireGuest: async () => {
     if (!signedIn) throw new Redirect("/sign-in");
-    return { id: "guest-1", emailVerified: true, ...signedIn };
+    return {
+      id: "guest-1",
+      emailVerified: true,
+      phone: null,
+      createdAt: new Date("2026-11-01T12:00:00Z"),
+      ...signedIn,
+    };
   },
 }));
 
@@ -72,6 +78,10 @@ vi.mock("@/lib/services", () => ({
   getBookingService: () => bookingService,
   getManageRateLimiter: () => manageLimiter,
 }));
+
+// refresh() re-renders the page after a change; record that it was asked.
+const refresh = vi.fn();
+vi.mock("next/cache", () => ({ refresh: () => refresh() }));
 
 let requestHeaders = new Headers();
 vi.mock("next/headers", () => ({ headers: async () => requestHeaders }));
@@ -102,6 +112,7 @@ beforeEach(() => {
   emailLimiter.consume.mockReset().mockResolvedValue(true);
   manageLimiter.consume.mockReset().mockResolvedValue(true);
   for (const call of Object.values(bookingService)) call.mockReset();
+  refresh.mockReset();
   signedIn = { name: "Alex Doe", email: "alex@example.com" };
 });
 
@@ -397,6 +408,8 @@ describe("account booking actions", () => {
     });
     expect(bookingService.cancelBooking).toHaveBeenCalledWith(ownLookup);
     expect(manageLimiter.consume).toHaveBeenCalledWith(CLIENT_KEY);
+    // The account's counts are read again.
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("change with the parsed change and the session's email", async () => {
@@ -412,6 +425,7 @@ describe("account booking actions", () => {
       ownLookup,
       change,
     );
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("find times with the parsed search and the session's email", async () => {
@@ -439,6 +453,8 @@ describe("account booking actions", () => {
       error: "booking-not-found",
       message: BOOKING_NOT_FOUND_MESSAGE,
     });
+    // Nothing changed, so nothing to read again.
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("send a signed-out guest to sign in before doing anything", async () => {

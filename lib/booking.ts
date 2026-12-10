@@ -166,6 +166,30 @@ export function formatTime(time: string): string {
   return `${displayHours}:${String(minutes).padStart(2, "0")} ${suffix}`;
 }
 
+/**
+ * How far a booking's day is from today, where the restaurant is: `"today"`,
+ * `"tomorrow"`, `"in 3 days"`, or `"yesterday"`, `"3 days ago"`.
+ *
+ * Counts calendar days, not 24-hour spans, so a booking tomorrow evening is
+ * "tomorrow" even late at night, and a clock change in between (a 23- or
+ * 25-hour day) doesn't move the count.
+ *
+ * @param date - the booking's day, `YYYY-MM-DD` in `timeZone`.
+ * @param timeZone - the location's IANA name, e.g. `"America/Toronto"`.
+ * @throws {RangeError} if the timezone is unknown.
+ */
+export function relativeDay(date: string, now: Date, timeZone: string): string {
+  const days = Math.round(
+    (Date.parse(`${date}T00:00:00Z`) -
+      Date.parse(`${zonedNow(now, timeZone).date}T00:00:00Z`)) /
+      86_400_000,
+  );
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days === -1) return "yesterday";
+  return days > 1 ? `in ${days} days` : `${-days} days ago`;
+}
+
 /** Formats a party size for display, e.g. `1` → `"1 guest"`, `4` → `"4 guests"`. */
 export function formatPartySize(size: number): string {
   return `${size} ${size === 1 ? "guest" : "guests"}`;
