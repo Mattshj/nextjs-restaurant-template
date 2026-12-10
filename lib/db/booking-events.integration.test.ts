@@ -263,13 +263,14 @@ describe("guests' changes record one event each, in the same transaction", () =>
       create trigger refuse_booking_events before insert on booking_events
       for each row execute function refuse_booking_events()`);
     try {
+      // Drizzle wraps the driver's error, which it keeps as the cause.
       await expect(
         serviceAt(NOON).changeBooking(lookup, {
           date: SATURDAY,
           time: later,
           partySize: 2,
         }),
-      ).rejects.toThrow("no events");
+      ).rejects.toMatchObject({ cause: { message: "no events" } });
     } finally {
       await db.execute(
         sql`drop trigger refuse_booking_events on booking_events`,

@@ -1,5 +1,5 @@
 {
-  "id": "b3e25f8b-1362-4ae4-96ee-a85d2bf701e4",
+  "id": "a9c22598-57d2-44ae-a0b8-a60df5e84eae",
   "prevId": "765bd564-1a11-4b2d-b852-fa43da9a98f8",
   "version": "7",
   "dialect": "postgresql",
@@ -199,7 +199,7 @@
         },
         "booking_events_changed_details": {
           "name": "booking_events_changed_details",
-          "value": "\"booking_events\".\"kind\" <> 'changed' or (jsonb_typeof(\"booking_events\".\"details\" -> 'from') = 'object' and jsonb_typeof(\"booking_events\".\"details\" -> 'to') = 'object' and (\"booking_events\".\"details\" -> 'from') ?& array['date', 'time', 'partySize'] and (\"booking_events\".\"details\" -> 'to') ?& array['date', 'time', 'partySize'])"
+          "value": "\"booking_events\".\"kind\" <> 'changed' or (\"booking_events\".\"details\" ?& array['from', 'to'] and jsonb_typeof(\"booking_events\".\"details\" -> 'from') = 'object' and jsonb_typeof(\"booking_events\".\"details\" -> 'to') = 'object' and (\"booking_events\".\"details\" -> 'from') ?& array['date', 'time', 'partySize'] and (\"booking_events\".\"details\" -> 'to') ?& array['date', 'time', 'partySize'])"
         }
       },
       "isRLSEnabled": false

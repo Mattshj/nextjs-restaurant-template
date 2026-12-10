@@ -474,10 +474,12 @@ export const bookingEvents = pgTable(
         staffEventKinds.map((kind) => `'${kind}'`).join(", "),
       )}) or ${table.actor} = 'staff'`,
     ),
-    // A change records where the booking moved from and to.
+    // A change records where the booking moved from and to. The `?&` on the
+    // keys comes first: a missing key would make jsonb_typeof null, and a
+    // check that comes out null passes.
     check(
       "booking_events_changed_details",
-      sql`${table.kind} <> 'changed' or (jsonb_typeof(${table.details} -> 'from') = 'object' and jsonb_typeof(${table.details} -> 'to') = 'object' and (${table.details} -> 'from') ?& array['date', 'time', 'partySize'] and (${table.details} -> 'to') ?& array['date', 'time', 'partySize'])`,
+      sql`${table.kind} <> 'changed' or (${table.details} ?& array['from', 'to'] and jsonb_typeof(${table.details} -> 'from') = 'object' and jsonb_typeof(${table.details} -> 'to') = 'object' and (${table.details} -> 'from') ?& array['date', 'time', 'partySize'] and (${table.details} -> 'to') ?& array['date', 'time', 'partySize'])`,
     ),
   ],
 );
