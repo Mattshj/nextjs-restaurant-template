@@ -44,6 +44,7 @@ import type {
   BookingLookup,
   ConfirmedBooking,
   GuestDetails,
+  GuestStats,
   HoldClient,
   HoldRequest,
   LocationId,
@@ -515,6 +516,62 @@ export function createDatabaseBookingService(
     return orderAccountBookings(rows.map(toManaged));
   }
 
+  /**
+   * Two grouped queries on the same `lower(guest_email)` index as
+   * {@link listBookingsForEmail}: the counts, then the favourite location.
+   *
+   * "Upcoming" is {@link toManaged}'s `canChange` in SQL: confirmed, not
+   * marked, and starting after the current minute in the location's
+   * timezone. Visits are bookings whose arrival is `seated` now: the
+   * history records every mark and undo, and this is where they end up,
+   * including for bookings seated before the history existed.
+   */
+  async function getGuestStats(email: string): Promise<GuestStats> {
+    const mine = and(
+      sql`lower(${bookings.guestEmail}) = lower(${email})`,
+      inArray(bookings.status, ["confirmed", "cancelled"]),
+    );
+    const localNow = sql`date_trunc('minute', ${now().toISOString()}::timestamptz at time zone ${locations.timezone})`;
+    const [counts] = await db
+      .select({
+        upcoming:
+          sql<number>`count(*) filter (where ${bookings.status} = 'confirmed' and ${bookings.arrival} is null and ${bookings.serviceDate} + ${bookings.startTime} > ${localNow})`.mapWith(
+            Number,
+          ),
+        visits:
+          sql<number>`count(*) filter (where ${bookings.arrival} = 'seated')`.mapWith(
+            Number,
+          ),
+      })
+      .from(bookings)
+      .innerJoin(locations, eq(locations.id, bookings.locationId))
+      .where(mine);
+
+    const [favourite] = await db
+      .select({ locationId: bookings.locationId })
+      .from(bookings)
+      .where(
+        and(
+          sql`lower(${bookings.guestEmail}) = lower(${email})`,
+          eq(bookings.status, "confirmed"),
+        ),
+      )
+      .groupBy(bookings.locationId)
+      .having(sql`count(*) >= 2`)
+      .orderBy(
+        sql`count(*) desc`,
+        sql`max(${bookings.serviceDate}) desc`,
+        asc(bookings.locationId),
+      )
+      .limit(1);
+
+    return {
+      upcoming: counts.upcoming,
+      visits: counts.visits,
+      favouriteLocation: (favourite?.locationId as LocationId) ?? null,
+    };
+  }
+
   /** {@link findOwned}, for a booking that must still be changeable. */
   async function findChangeable(lookup: BookingLookup) {
     const found = await findOwned(lookup);
@@ -653,6 +710,7 @@ export function createDatabaseBookingService(
     confirmBooking,
     findBooking,
     listBookingsForEmail,
+    getGuestStats,
     getTimesForChange,
     changeBooking,
     cancelBooking,

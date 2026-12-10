@@ -34,8 +34,10 @@ import type {
   BookingTimelineEvent,
   ConfirmedBooking,
   GuestDetails,
+  GuestStats,
   HoldClient,
   HoldRequest,
+  LocationId,
   ManagedBooking,
   TableHold,
   TimeSlot,
@@ -254,6 +256,36 @@ export function createMockBookingService({
     return orderAccountBookings(owned.map(toManaged));
   }
 
+  /** As the database service counts them. No host ever seats a mock guest. */
+  async function getGuestStats(email: string): Promise<GuestStats> {
+    await wait(delayMs);
+    const owned = [...confirmed.values()].filter(
+      (booking) => booking.email.toLowerCase() === email.toLowerCase(),
+    );
+    const byLocation = new Map<LocationId, { count: number; latest: string }>();
+    for (const { status, request } of owned) {
+      if (status !== "confirmed") continue;
+      const seen = byLocation.get(request.locationId);
+      byLocation.set(request.locationId, {
+        count: (seen?.count ?? 0) + 1,
+        latest: seen && seen.latest > request.date ? seen.latest : request.date,
+      });
+    }
+    const [favourite] = [...byLocation]
+      .filter(([, { count }]) => count >= 2)
+      .sort(
+        ([idA, a], [idB, b]) =>
+          b.count - a.count ||
+          b.latest.localeCompare(a.latest) ||
+          idA.localeCompare(idB),
+      );
+    return {
+      upcoming: owned.filter((booking) => toManaged(booking).canChange).length,
+      visits: 0,
+      favouriteLocation: favourite?.[0] ?? null,
+    };
+  }
+
   async function getTimesForChange(
     lookup: BookingLookup,
     search: Pick<BookingChange, "date" | "partySize">,
@@ -326,6 +358,7 @@ export function createMockBookingService({
     confirmBooking,
     findBooking,
     listBookingsForEmail,
+    getGuestStats,
     getTimesForChange,
     changeBooking,
     cancelBooking,

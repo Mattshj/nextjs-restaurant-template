@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { format, isMonday } from "date-fns";
+import { differenceInCalendarDays, format, isMonday } from "date-fns";
 import postgres from "postgres";
 
 import {
@@ -241,8 +241,29 @@ test.describe("guest accounts", () => {
         .first(),
     ).toHaveAttribute("href", "/account");
 
-    const upcoming = main.getByRole("region", { name: "Upcoming" });
-    const booking = upcoming.getByRole("article", {
+    // The overview: the booking is next, a few days off, and counted.
+    const next = main.getByRole("region", { name: "Next booking" });
+    await expect(next).toContainText(
+      `In ${differenceInCalendarDays(day, new Date())} days`,
+    );
+    await expect(next).toContainText(
+      `Old Town · ${format(day, "EEEE d MMMM yyyy")}`,
+    );
+    await expect(next).toContainText(`3 guests · ${reference}`);
+    const glance = main.getByRole("region", { name: "At a glance" });
+    await expect(glance.getByRole("definition")).toHaveText([
+      "1",
+      "0",
+      format(new Date(), "MMMM yyyy"),
+    ]);
+
+    const tabs = main.getByRole("tablist", { name: "Your bookings" });
+    await expect(tabs.getByRole("tab")).toHaveText([
+      "Upcoming 1",
+      "Past 0",
+      "Cancelled 0",
+    ]);
+    const booking = main.getByRole("tabpanel").getByRole("article", {
       name: `Old Town · ${format(day, "EEEE d MMMM yyyy")}`,
     });
     await expect(booking.getByText(reference, { exact: true })).toBeVisible();
@@ -289,20 +310,26 @@ test.describe("guest accounts", () => {
       .click();
     await booking.getByRole("button", { name: "Yes, cancel booking" }).click();
 
-    const earlier = main.getByRole("region", { name: "Past and cancelled" });
+    // It moves to the Cancelled tab, with its notice, and the counts follow.
+    await expect(page).toHaveURL(/\/account\?tab=cancelled$/);
+    await expect(tabs.getByRole("tab", { selected: true })).toHaveText(
+      "Cancelled 1",
+    );
     await expect(
-      earlier.getByText(
+      booking.getByText(
         "Your booking has been cancelled and the table released.",
       ),
     ).toBeVisible();
-    await expect(earlier.getByText(reference, { exact: true })).toBeVisible();
-    await expect(upcoming.getByText("Nothing coming up.")).toBeVisible();
+    await expect(next.getByText("Nothing booked for now.")).toBeVisible();
+    // Read again from the server.
+    await expect(glance.getByRole("definition").first()).toHaveText("0");
 
-    // The server agrees, and has the whole history.
+    // The server agrees, keeps the tab, and has the whole history.
     await page.reload();
-    const cancelled = main
-      .getByRole("region", { name: "Past and cancelled" })
-      .getByRole("article");
+    await expect(tabs.getByRole("tab", { selected: true })).toHaveText(
+      "Cancelled 1",
+    );
+    const cancelled = main.getByRole("tabpanel").getByRole("article");
     await expect(
       cancelled.getByText("Cancelled", { exact: true }),
     ).toBeVisible();
@@ -327,6 +354,36 @@ test.describe("guest accounts", () => {
     await panel.getByRole("radio").first().click();
     await expect(details.getByLabel("Name")).toHaveValue("Alex Doe");
     await expect(details.getByLabel("Email")).toHaveValue(email);
+    await details.getByLabel("Phone").fill("416 555 0199");
+    await details.getByRole("button", { name: "Confirm booking" }).click();
+    const again = await panel.getByText(/^HW-[2-9A-HJ-NP-Z]{6}$/).innerText();
+
+    // One upcoming and one cancelled: the new booking is next, and the tabs
+    // are worked from the keyboard.
+    await page.goto("/account");
+    await expect(next).toContainText(again);
+    await expect(tabs.getByRole("tab")).toHaveText([
+      "Upcoming 1",
+      "Past 0",
+      "Cancelled 1",
+    ]);
+    await expect(
+      main.getByRole("tabpanel").getByText(again, { exact: true }),
+    ).toBeVisible();
+    await tabs.getByRole("tab", { name: "Upcoming 1" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(tabs.getByRole("tab", { name: "Past 0" })).toBeFocused();
+    await expect(
+      main.getByRole("tabpanel").getByText("No past bookings yet."),
+    ).toBeVisible();
+    await page.keyboard.press("ArrowRight");
+    await expect(tabs.getByRole("tab", { selected: true })).toHaveText(
+      "Cancelled 1",
+    );
+    await expect(page).toHaveURL(/\/account\?tab=cancelled$/);
+    await expect(
+      main.getByRole("tabpanel").getByText(reference, { exact: true }),
+    ).toBeVisible();
   });
 });
 

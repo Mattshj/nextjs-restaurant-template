@@ -27,6 +27,7 @@ import {
   parsePartySize,
   toIsoDate,
   orderAccountBookings,
+  relativeDay,
   zonedNow,
 } from "./booking";
 import type { ManagedBooking } from "./types";
@@ -176,6 +177,61 @@ describe("zonedNow", () => {
 
   it("throws for an unknown timezone", () => {
     expect(() => zonedNow(instant, "Mars/Olympus")).toThrow(RangeError);
+  });
+});
+
+describe("relativeDay", () => {
+  const toronto = "America/Toronto";
+
+  it("counts calendar days from today, where the restaurant is", () => {
+    // Thursday 3 December 2026, 2:00 pm in Toronto.
+    const now = new Date("2026-12-03T19:00:00Z");
+
+    expect(relativeDay("2026-12-03", now, toronto)).toBe("today");
+    expect(relativeDay("2026-12-04", now, toronto)).toBe("tomorrow");
+    expect(relativeDay("2026-12-06", now, toronto)).toBe("in 3 days");
+    expect(relativeDay("2027-01-02", now, toronto)).toBe("in 30 days");
+    expect(relativeDay("2026-12-02", now, toronto)).toBe("yesterday");
+    expect(relativeDay("2026-11-30", now, toronto)).toBe("3 days ago");
+  });
+
+  it("turns over at the restaurant's midnight, not the server's or UTC's", () => {
+    // 11:59 pm on 3 December in Toronto: already the 4th in UTC.
+    const beforeMidnight = new Date("2026-12-04T04:59:00Z");
+    expect(relativeDay("2026-12-04", beforeMidnight, toronto)).toBe("tomorrow");
+    expect(relativeDay("2026-12-04", beforeMidnight, "UTC")).toBe("today");
+
+    // A minute later it's the 4th in Toronto too.
+    const midnight = new Date("2026-12-04T05:00:00Z");
+    expect(relativeDay("2026-12-04", midnight, toronto)).toBe("today");
+    expect(relativeDay("2026-12-05", midnight, toronto)).toBe("tomorrow");
+  });
+
+  it("isn't moved by a clock change in between", () => {
+    // Clocks go forward at 2:00 am on 8 March 2026 in Toronto: that day
+    // has 23 hours. 11:30 pm on the 7th, in standard time.
+    const springEve = new Date("2026-03-08T04:30:00Z");
+    expect(relativeDay("2026-03-08", springEve, toronto)).toBe("tomorrow");
+    expect(relativeDay("2026-03-09", springEve, toronto)).toBe("in 2 days");
+
+    // 11:30 pm on the 8th, now in daylight time.
+    const springNight = new Date("2026-03-09T03:30:00Z");
+    expect(relativeDay("2026-03-09", springNight, toronto)).toBe("tomorrow");
+
+    // Clocks go back on 1 November 2026: that day has 25 hours.
+    // 12:30 am on the 1st, still in daylight time.
+    const autumnStart = new Date("2026-11-01T04:30:00Z");
+    expect(relativeDay("2026-11-01", autumnStart, toronto)).toBe("today");
+    expect(relativeDay("2026-11-02", autumnStart, toronto)).toBe("tomorrow");
+    // 11:30 pm on the 1st, in standard time.
+    const autumnEnd = new Date("2026-11-02T04:30:00Z");
+    expect(relativeDay("2026-11-01", autumnEnd, toronto)).toBe("today");
+  });
+
+  it("throws for an unknown timezone", () => {
+    expect(() => relativeDay("2026-12-04", new Date(), "Mars/Olympus")).toThrow(
+      RangeError,
+    );
   });
 });
 
