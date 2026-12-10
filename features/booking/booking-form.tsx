@@ -54,6 +54,12 @@ type BookingFormProps = {
   locationId: LocationId;
   /** Called when the guest picks another location. Omit to make it read-only. */
   onLocationChange?: (locationId: LocationId) => void;
+  /**
+   * The party size, when the caller keeps it (e.g. from `?party=`), with
+   * `onPartySizeChange`. Omit both and the form keeps it, starting at 2.
+   */
+  partySize?: number;
+  onPartySizeChange?: (partySize: number) => void;
   /** Booking service: Server Actions by default; tests inject their own. */
   service?: BookingFlowService;
 };
@@ -74,11 +80,15 @@ const labelClass = "text-sm font-semibold text-muted-on-graphite";
 export function BookingForm({
   locationId,
   onLocationChange,
+  partySize: controlledPartySize,
+  onPartySizeChange,
   service = actionBookingService,
 }: BookingFormProps) {
   const [date, setDate] = useState<Date>();
   const [dateMissing, setDateMissing] = useState(false);
-  const [partySize, setPartySize] = useState(2);
+  const [ownPartySize, setOwnPartySize] = useState(2);
+  const partySize = controlledPartySize ?? ownPartySize;
+  const setPartySize = onPartySizeChange ?? setOwnPartySize;
   const [search, setSearch] = useState<SearchState>({ status: "idle" });
   const [selectedTime, setSelectedTime] = useState("");
   const latestSearchId = useRef(0);

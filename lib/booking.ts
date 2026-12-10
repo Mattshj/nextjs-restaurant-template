@@ -89,6 +89,21 @@ export function parseLocationId(value: unknown): LocationId | null {
 }
 
 /**
+ * Narrows untrusted input (e.g. the `?party=` URL parameter) to a party
+ * size the online booking accepts.
+ *
+ * @returns a whole number from {@link PARTY_SIZE_MIN} to
+ *   {@link PARTY_SIZE_MAX}, or `null` for anything else.
+ */
+export function parsePartySize(value: unknown): number | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const text = String(value).trim();
+  if (!/^\d{1,2}$/.test(text)) return null;
+  const size = Number(text);
+  return size >= PARTY_SIZE_MIN && size <= PARTY_SIZE_MAX ? size : null;
+}
+
+/**
  * Formats a date as `YYYY-MM-DD` in local time. `toISOString()` is not used
  * because it converts to UTC, which shifts the day for evening bookings in
  * timezones behind UTC.

@@ -7,11 +7,13 @@ import {
   TOO_MANY_LIVE_HOLDS_MESSAGE,
 } from "@/lib/booking";
 import { clientKeyFor } from "@/lib/client-key";
+import type { Guest } from "@/lib/accounts";
 import { createMockBookingService } from "@/lib/mock/bookings";
 
 import {
   confirmBookingAction,
   findTablesAction,
+  getSavedGuestDetailsAction,
   holdTableAction,
   releaseHoldAction,
 } from "./actions";
@@ -35,6 +37,12 @@ vi.mock("@/lib/services", () => ({
 let clientNumber = 0;
 let requestHeaders = new Headers();
 vi.mock("next/headers", () => ({ headers: async () => requestHeaders }));
+
+// The signed-in guest, if any, as lib/accounts reads it from the session.
+let currentGuest: Guest | null = null;
+vi.mock("@/lib/accounts", () => ({
+  getCurrentGuest: async () => currentGuest,
+}));
 
 const SECRET = "test-secret";
 const clientIp = () => `203.0.113.${clientNumber}`;
@@ -226,5 +234,33 @@ describe("confirmBookingAction", () => {
       error: "hold-expired",
       message: HOLD_EXPIRED_MESSAGE,
     });
+  });
+});
+
+describe("getSavedGuestDetailsAction", () => {
+  const guest: Guest = {
+    id: "guest-1",
+    name: "Alex Doe",
+    email: "alex@example.com",
+    emailVerified: true,
+    phone: null,
+  };
+
+  it("gives a signed-in guest's details, with an empty phone if unset", async () => {
+    currentGuest = guest;
+
+    expect(await getSavedGuestDetailsAction()).toEqual({
+      name: "Alex Doe",
+      email: "alex@example.com",
+      phone: "",
+    });
+  });
+
+  it("gives nothing to anyone not signed in, or not yet confirmed", async () => {
+    currentGuest = null;
+    expect(await getSavedGuestDetailsAction()).toBeNull();
+
+    currentGuest = { ...guest, emailVerified: false };
+    expect(await getSavedGuestDetailsAction()).toBeNull();
   });
 });

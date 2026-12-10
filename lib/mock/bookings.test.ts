@@ -9,6 +9,8 @@ import {
   HoldExpiredError,
   HoldLimitError,
   MAX_LIVE_HOLDS_PER_CLIENT,
+  minutesOfDay,
+  minutesToTime,
   SlotUnavailableError,
 } from "@/lib/booking";
 import type { AvailabilityRequest, BookingService } from "@/lib/types";
@@ -232,6 +234,10 @@ describe("mock booking service", () => {
           reference: expect.stringMatching(/^[2-9A-HJ-NP-Z]{6}$/),
           request: slot,
           guestName: "Alex Doe",
+          seating: {
+            endTime: minutesToTime(minutesOfDay(slot.time) + 120),
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          },
         });
       });
 
@@ -320,6 +326,7 @@ describe("mock manage booking", () => {
       request: booking.request,
       guestName: "Alex Doe",
       canChange: true,
+      seating: booking.seating,
     });
   });
 

@@ -1,13 +1,20 @@
 "use client";
 
 import { format } from "date-fns";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTime, validateGuestDetails } from "@/lib/booking";
-import type { GuestDetails, GuestDetailsErrors, TableHold } from "@/lib/types";
+import type {
+  GuestDetails,
+  GuestDetailsErrors,
+  SavedGuestDetails,
+  TableHold,
+} from "@/lib/types";
+
+import { getSavedGuestDetailsAction } from "./actions";
 
 type GuestDetailsFormProps = {
   hold: TableHold;
@@ -15,6 +22,11 @@ type GuestDetailsFormProps = {
   summary: string;
   /** Confirms the booking. Errors are the caller's to report. */
   onConfirm: (details: GuestDetails) => Promise<void>;
+  /**
+   * A signed-in guest's saved details, or `null`: a Server Action by
+   * default; tests inject their own.
+   */
+  loadSavedDetails?: () => Promise<SavedGuestDetails | null>;
 };
 
 const fields = ["name", "email", "phone", "notes"] as const;
@@ -27,11 +39,14 @@ const errorClass = "text-sm font-semibold text-tangerine";
  * Validates with the same rules as the server (`validateGuestDetails`),
  * shows each problem under its field and moves focus to the first one.
  * Values survive picking another time, since the guest is the same.
+ * A signed-in guest's name, email and phone are filled in, but only into
+ * fields that are still empty, so nothing typed is ever overwritten.
  */
 export function GuestDetailsForm({
   hold,
   summary,
   onConfirm,
+  loadSavedDetails = getSavedGuestDetailsAction,
 }: GuestDetailsFormProps) {
   const [details, setDetails] = useState<GuestDetails>({
     name: "",
@@ -40,6 +55,25 @@ export function GuestDetailsForm({
     notes: "",
   });
   const [errors, setErrors] = useState<GuestDetailsErrors>({});
+
+  useEffect(() => {
+    let current = true;
+    loadSavedDetails()
+      .then((saved) => {
+        if (!current || !saved) return;
+        setDetails((typed) => ({
+          ...typed,
+          name: typed.name || saved.name,
+          email: typed.email || saved.email,
+          phone: typed.phone || saved.phone,
+        }));
+      })
+      // Filling in is a convenience: without it the guest types as usual.
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [loadSavedDetails]);
   const [submitting, setSubmitting] = useState(false);
   const baseId = useId();
   const idFor = (field: keyof GuestDetails) => `${baseId}-${field}`;

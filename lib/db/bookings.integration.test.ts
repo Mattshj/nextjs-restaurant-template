@@ -411,6 +411,8 @@ describe("confirmBooking", () => {
       reference: expect.stringMatching(/^[2-9A-HJ-NP-Z]{6}$/),
       request: largeParty,
       guestName: "Alex Doe",
+      // The seeded seating length, and the timezone set in beforeAll.
+      seating: { endTime: "21:00", timeZone: "America/Toronto" },
     });
     const [row] = await db
       .select()
@@ -563,6 +565,7 @@ describe("managing a booking", () => {
         request: largeParty,
         guestName: "Alex Doe",
         canChange: true,
+        seating: { endTime: "21:00", timeZone: "America/Toronto" },
       });
     });
 

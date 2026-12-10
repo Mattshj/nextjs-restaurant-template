@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { AddToCalendar } from "@/features/booking/add-to-calendar";
 import {
   BOOKING_CANCELLED_MESSAGE,
   BOOKING_STARTED_MESSAGE,
@@ -115,6 +116,11 @@ export function ManageBooking({
               >
                 Cancel booking
               </Button>
+              <AddToCalendar
+                booking={booking}
+                locationName={locationName}
+                size="lg"
+              />
             </>
           )}
           <Button

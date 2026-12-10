@@ -141,4 +141,27 @@ describe("AccountBookings", () => {
     expect(cancel).not.toHaveBeenCalled();
     expect(within(section("Upcoming")).getByText("Confirmed")).toBeVisible();
   });
+
+  it("offers upcoming bookings for the calendar, and past ones to book again", async () => {
+    const { service, upcoming, cancelled } = await serviceWithBookings();
+    const bookings = await service.listBookingsForEmail(email);
+    render(
+      <AccountBookings bookings={bookings} email={email} service={service} />,
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: `Add booking ${formatReference(upcoming.reference)} to your calendar`,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: /to your calendar$/ }),
+    ).toHaveLength(1);
+    expect(
+      screen.getByRole("link", { name: "Book again at Riverside" }),
+    ).toHaveAttribute(
+      "href",
+      `/?location=riverside&party=${cancelled.request.partySize}#book`,
+    );
+  });
 });

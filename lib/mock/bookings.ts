@@ -19,12 +19,14 @@ import {
   assertValidRequest,
   generateReference,
   minutesOfDay,
+  minutesToTime,
   orderAccountBookings,
   parseIsoDate,
   toIsoDate,
 } from "@/lib/booking";
 import type {
   AvailabilityRequest,
+  BookingSeating,
   BookingService,
   BookingChange,
   BookingLookup,
@@ -74,6 +76,17 @@ type MockAvailabilityOptions = {
  * Dates and times use the machine's own timezone; the database service
  * uses each location's.
  */
+/** A seating's length, as the database's default per location. */
+const MOCK_SEATING_MINUTES = 120;
+
+/** When a mock booking's seating ends, in the machine's timezone. */
+function mockSeating(request: HoldRequest): BookingSeating {
+  return {
+    endTime: minutesToTime(minutesOfDay(request.time) + MOCK_SEATING_MINUTES),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+}
+
 export function createMockBookingService({
   now = () => new Date(),
   delayMs = 300,
@@ -167,6 +180,7 @@ export function createMockBookingService({
       reference: generateReference(),
       request: hold.request,
       guestName: details.name,
+      seating: mockSeating(hold.request),
     };
     confirmed.set(booking.id, {
       ...booking,
@@ -200,6 +214,7 @@ export function createMockBookingService({
       request: booking.request,
       guestName: booking.guestName,
       canChange: booking.status === "confirmed" && !started,
+      seating: mockSeating(booking.request),
     };
   }
 
