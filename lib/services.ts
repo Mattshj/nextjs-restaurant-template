@@ -11,6 +11,8 @@ import {
   ACCOUNT_EMAIL_WINDOW_MINUTES,
   GUEST_SIGN_IN_ATTEMPTS_PER_WINDOW,
   GUEST_SIGN_IN_ATTEMPT_WINDOW_MINUTES,
+  PASSWORD_RESETS_PER_WINDOW,
+  PASSWORD_RESET_WINDOW_MINUTES,
 } from "@/lib/accounts/rules";
 import {
   SIGN_IN_ATTEMPTS_PER_WINDOW,
@@ -108,6 +110,20 @@ export function getAccountEmailRateLimiter(): RateLimiter {
     "account-email",
     ACCOUNT_EMAILS_PER_WINDOW,
     ACCOUNT_EMAIL_WINDOW_MINUTES,
+  );
+}
+
+/**
+ * Limits password reset requests per client
+ * ({@link PASSWORD_RESETS_PER_WINDOW} per
+ * {@link PASSWORD_RESET_WINDOW_MINUTES} minutes), counted apart from the
+ * other account emails.
+ */
+export function getPasswordResetRateLimiter(): RateLimiter {
+  return rateLimiter(
+    "password-reset",
+    PASSWORD_RESETS_PER_WINDOW,
+    PASSWORD_RESET_WINDOW_MINUTES,
   );
 }
 

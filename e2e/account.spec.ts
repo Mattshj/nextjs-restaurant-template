@@ -2,7 +2,14 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { format, isMonday } from "date-fns";
 import postgres from "postgres";
 
-import { CHECK_INBOX_MESSAGE } from "@/lib/accounts/rules";
+import {
+  CHECK_INBOX_MESSAGE,
+  GUEST_INVALID_CREDENTIALS_MESSAGE,
+  INVALID_RESET_LINK_MESSAGE,
+  PROFILE_SAVED_MESSAGE,
+  RESET_LINK_SENT_MESSAGE,
+  WRONG_PASSWORD_MESSAGE,
+} from "@/lib/accounts/rules";
 
 import { asOwnClient, bookingDay, chooseDate } from "./helpers";
 
@@ -29,21 +36,46 @@ function uniqueEmail(testInfo: TestInfo, label: string) {
 }
 
 /**
- * The link in the latest verification email to `email`, read from the
- * outbox as the worker would send it.
+ * The link in the latest `kind` email to `email`, read from the outbox
+ * as the worker would send it.
  */
-async function verificationLink(email: string) {
+async function linkInEmail(
+  kind: "account_verification" | "password_reset",
+  email: string,
+) {
   const sql = postgres(databaseUrl ?? "", { onnotice: () => {} });
   try {
     const [row] = await sql<{ url: string | null }[]>`
       select details->>'url' as url from email_outbox
-      where kind = 'account_verification' and recipient = ${email}
+      where kind = ${kind} and recipient = ${email}
       order by created_at desc limit 1`;
-    if (!row?.url) throw new Error(`No verification email to ${email}.`);
+    if (!row?.url) throw new Error(`No ${kind} email to ${email}.`);
     return new URL(row.url);
   } finally {
     await sql.end();
   }
+}
+
+const verificationLink = (email: string) =>
+  linkInEmail("account_verification", email);
+
+/** Signs up with `email` and confirms it, leaving the page signed in. */
+async function signUpAndConfirm(page: Page, email: string) {
+  await signUp(page, email);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("status")).toHaveText(CHECK_INBOX_MESSAGE);
+  const link = await verificationLink(email);
+  await page.goto(`/verify-email${link.search}`);
+  await main.getByRole("button", { name: "Confirm my email" }).click();
+  await expect(page).toHaveURL(/\/account$/);
+}
+
+async function signIn(page: Page, email: string, withPassword: string) {
+  await page.goto("/sign-in");
+  const main = page.getByRole("main");
+  await main.getByLabel("Email").fill(email);
+  await main.getByLabel("Password").fill(withPassword);
+  await main.getByRole("button", { name: "Sign in" }).click();
 }
 
 async function signUp(page: Page, email: string) {
@@ -234,5 +266,107 @@ test.describe("guest accounts", () => {
         .getByRole("region", { name: "Past and cancelled" })
         .getByText("Cancelled", { exact: true }),
     ).toBeVisible();
+  });
+});
+
+test.describe("forgotten passwords", () => {
+  test("a guest resets their password from the emailed link, ending their other sessions", async ({
+    page,
+    browser,
+  }, testInfo) => {
+    needsDatabase();
+    const email = uniqueEmail(testInfo, "reset");
+    const main = page.getByRole("main");
+    const newPassword = "a brand new password";
+    await signUpAndConfirm(page, email);
+
+    // Signed in on another device too.
+    const elsewhere = await browser.newContext();
+    const other = await elsewhere.newPage();
+    await signIn(other, email, password);
+    await expect(other).toHaveURL(/\/account$/);
+
+    await main.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await page.goto("/sign-in");
+    await main.getByRole("link", { name: "Forgot your password?" }).click();
+    await expect(page).toHaveURL(/\/forgot-password$/);
+    await main.getByLabel("Email").fill(email);
+    await main.getByRole("button", { name: "Email me a link" }).click();
+    await expect(main.getByRole("status")).toHaveText(RESET_LINK_SENT_MESSAGE);
+
+    const link = await linkInEmail("password_reset", email);
+    expect(link.pathname).toBe("/reset-password");
+    await page.goto(`/reset-password${link.search}`);
+    await main.getByLabel("New password", { exact: true }).fill(newPassword);
+    await main.getByLabel("Confirm new password").fill(newPassword);
+    await main.getByRole("button", { name: "Set new password" }).click();
+
+    // Signed straight in.
+    await expect(page).toHaveURL(/\/account$/);
+    await expect(main.getByText("Signed in as Alex Doe")).toBeVisible();
+
+    // The other device was signed out.
+    await other.goto("/account");
+    await expect(other).toHaveURL(/\/sign-in$/);
+    await elsewhere.close();
+
+    // The link works once.
+    await page.goto(`/reset-password${link.search}`);
+    await main.getByLabel("New password", { exact: true }).fill(newPassword);
+    await main.getByLabel("Confirm new password").fill(newPassword);
+    await main.getByRole("button", { name: "Set new password" }).click();
+    await expect(main.getByRole("alert")).toHaveText(
+      INVALID_RESET_LINK_MESSAGE,
+    );
+
+    // The old password no longer works; the new one does.
+    await expect(
+      main.getByRole("link", { name: "Ask for a new link" }),
+    ).toBeVisible();
+    await page.context().clearCookies();
+    await signIn(page, email, password);
+    await expect(main.getByRole("alert")).toHaveText(
+      GUEST_INVALID_CREDENTIALS_MESSAGE,
+    );
+    await signIn(page, email, newPassword);
+    await expect(page).toHaveURL(/\/account$/);
+  });
+});
+
+test.describe("account settings", () => {
+  test("a guest edits their details, then deletes their account", async ({
+    page,
+  }, testInfo) => {
+    needsDatabase();
+    const email = uniqueEmail(testInfo, "settings");
+    const main = page.getByRole("main");
+    await signUpAndConfirm(page, email);
+
+    await main.getByRole("link", { name: "Account settings" }).click();
+    await expect(page).toHaveURL(/\/account\/settings$/);
+    const details = main.getByRole("region", { name: "Your details" });
+    await details.getByLabel("Name").fill("Alex Dee");
+    await details.getByLabel("Phone").fill("416 555 0199");
+    await details.getByRole("button", { name: "Save details" }).click();
+    await expect(details.getByRole("status")).toHaveText(PROFILE_SAVED_MESSAGE);
+    await page.reload();
+    await expect(details.getByLabel("Name")).toHaveValue("Alex Dee");
+    await expect(details.getByLabel("Phone")).toHaveValue("416 555 0199");
+
+    const deletion = main.getByRole("region", { name: "Delete your account" });
+    await deletion.getByLabel("Password").fill("not the password");
+    await deletion.getByRole("button", { name: "Delete my account" }).click();
+    await expect(deletion.getByRole("alert")).toHaveText(
+      WRONG_PASSWORD_MESSAGE,
+    );
+    await deletion.getByLabel("Password").fill(password);
+    await deletion.getByRole("button", { name: "Delete my account" }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    await signIn(page, email, password);
+    await expect(main.getByRole("alert")).toHaveText(
+      GUEST_INVALID_CREDENTIALS_MESSAGE,
+    );
   });
 });

@@ -39,6 +39,8 @@ import {
 } from "@/lib/services";
 import type { BookingLookup, ManagedBooking, TimeSlot } from "@/lib/types";
 
+import { field } from "./form-data";
+
 /*
  * Guest account Server Actions, used as form actions so every form works
  * before the page's JavaScript has loaded. None of them says whether an
@@ -67,11 +69,6 @@ export type NewLinkState = {
   message: string | null;
   email: string;
 };
-
-function field(formData: FormData, name: string): string {
-  const value = formData.get(name);
-  return typeof value === "string" ? value : "";
-}
 
 /** Whether this client may trigger another account email. */
 async function mayEmail(): Promise<boolean> {

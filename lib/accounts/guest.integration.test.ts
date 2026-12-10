@@ -5,17 +5,27 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createStaffAuth } from "@/lib/auth/config";
 import { createStaffMember } from "@/lib/auth/staff-accounts";
 import { UNIQUE_VIOLATION, violates } from "@/lib/db/errors";
+import { sendDueEmails } from "@/lib/db/outbox";
 import {
+  bookings,
+  diningTables,
   emailOutbox,
   guestAccounts,
   guests,
   guestSessions,
+  guestVerifications,
   type AccountEmailDetails,
 } from "@/lib/db/schema";
+import { seed } from "@/lib/db/seed";
+import { createMemoryMailer } from "@/lib/email/mailer";
 import { connectTestDb, truncateAll } from "@/tests/integration/db";
 
-import { createGuestAuth } from "./config";
-import { GUEST_SESSION_DAYS } from "./rules";
+import {
+  createGuestAuth,
+  emailForResetToken,
+  updateGuestProfile,
+} from "./config";
+import { GUEST_SESSION_DAYS, PASSWORD_RESET_LINK_MINUTES } from "./rules";
 
 const { db, close } = connectTestDb();
 
@@ -388,5 +398,287 @@ describe("guest and staff sessions", () => {
     expect(await queued("account_verification")).toMatchObject([
       { recipient: "sam@example.com" },
     ]);
+  });
+});
+
+/** Signs Alex up and confirms the email; returns the session's cookies. */
+async function confirmedAlex() {
+  await auth.api.signUpEmail({ body: alex });
+  return verify(await verificationToken());
+}
+
+/** The token in the latest password reset email to `email`. */
+async function resetToken(email = alex.email) {
+  const rows = (await queued("password_reset")).filter(
+    (row) => row.recipient === email,
+  );
+  const { url } = rows.at(-1)?.details as AccountEmailDetails;
+  if (!url) throw new Error("No reset link.");
+  const token = new URL(url).searchParams.get("token");
+  if (!token) throw new Error("No token in the link.");
+  return token;
+}
+
+/** Asks for a reset link for `email`; returns the token it carries. */
+async function requestReset(email = alex.email) {
+  await auth.api.requestPasswordReset({ body: { email } });
+  return resetToken(email);
+}
+
+const newPassword = "a brand new password";
+
+function resetPassword(token: string, password = newPassword) {
+  return auth.api.resetPassword({ body: { newPassword: password, token } });
+}
+
+describe("resetting a forgotten password", () => {
+  it("queues a link to /reset-password, for an account only, that works for 30 minutes", async () => {
+    await confirmedAlex();
+
+    await auth.api.requestPasswordReset({ body: { email: alex.email } });
+    await auth.api.requestPasswordReset({
+      body: { email: "nobody@example.com" },
+    });
+
+    expect(await queued("password_reset")).toMatchObject([
+      {
+        recipient: "alex@example.com",
+        bookingId: null,
+        details: {
+          name: "Alex Doe",
+          url: expect.stringMatching(
+            /^https:\/\/hearthwick\.example\/reset-password\?token=\w+$/,
+          ),
+        },
+      },
+    ]);
+    const token = await resetToken();
+    const [row] = await db
+      .select()
+      .from(guestVerifications)
+      .where(eq(guestVerifications.identifier, `reset-password:${token}`));
+    const minutes = (row.expiresAt.getTime() - Date.now()) / 60_000;
+    expect(minutes).toBeGreaterThan(PASSWORD_RESET_LINK_MINUTES - 0.5);
+    expect(minutes).toBeLessThanOrEqual(PASSWORD_RESET_LINK_MINUTES);
+  });
+
+  it("finds whose token it is, for signing them in after", async () => {
+    await confirmedAlex();
+    const token = await requestReset();
+
+    expect(await emailForResetToken(auth, token)).toBe("alex@example.com");
+    expect(await emailForResetToken(auth, "not-a-token")).toBeNull();
+  });
+
+  it("sets the new password and ends every session", async () => {
+    const first = await confirmedAlex();
+    const second = await signIn();
+
+    await resetPassword(await requestReset());
+
+    expect(await auth.api.getSession({ headers: first })).toBeNull();
+    expect(await auth.api.getSession({ headers: second })).toBeNull();
+    expect(await db.$count(guestSessions)).toBe(0);
+    expect(errorCode(await failureOf(signIn()))).toBe(
+      "INVALID_EMAIL_OR_PASSWORD",
+    );
+    const session = await auth.api.getSession({
+      headers: await signIn(alex.email, newPassword),
+    });
+    expect(session?.user.email).toBe("alex@example.com");
+  });
+
+  it("works only once", async () => {
+    await confirmedAlex();
+    const token = await requestReset();
+    await resetPassword(token);
+
+    const again = await failureOf(resetPassword(token, "yet another password"));
+
+    expect(errorCode(again)).toBe("INVALID_TOKEN");
+    expect(await emailForResetToken(auth, token)).toBeNull();
+    await signIn(alex.email, newPassword);
+  });
+
+  it("refuses a token that has expired, leaving the password as it was", async () => {
+    await confirmedAlex();
+    const token = await requestReset();
+    await db
+      .update(guestVerifications)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(guestVerifications.identifier, `reset-password:${token}`));
+
+    const error = await failureOf(resetPassword(token));
+
+    expect(errorCode(error)).toBe("INVALID_TOKEN");
+    expect(await emailForResetToken(auth, token)).toBeNull();
+    await signIn();
+  });
+
+  it("confirms the email of an account that hadn't been, so the guest can sign in", async () => {
+    await auth.api.signUpEmail({ body: alex });
+
+    await resetPassword(await requestReset());
+
+    const [guest] = await db.select().from(guests);
+    expect(guest.emailVerified).toBe(true);
+    await signIn(alex.email, newPassword);
+  });
+
+  it("keeps no usable link in the outbox once the email is sent", async () => {
+    await confirmedAlex();
+    const token = await requestReset();
+    const mailer = createMemoryMailer();
+
+    await sendDueEmails(db, mailer, {
+      siteUrl: new URL("https://hearthwick.example"),
+    });
+
+    // The verification email and the reset email.
+    expect(mailer.sent).toHaveLength(2);
+    expect(mailer.sent.map((sent) => sent.text).join("\n")).toContain(
+      `reset-password?token=${token}`,
+    );
+    const [email] = await queued("password_reset");
+    expect(email.status).toBe("sent");
+    expect((email.details as AccountEmailDetails).url).toBeNull();
+  });
+});
+
+describe("changing the password", () => {
+  const change = (headers: Headers, currentPassword = alex.password) =>
+    auth.api.changePassword({
+      body: { currentPassword, newPassword, revokeOtherSessions: true },
+      headers,
+      returnHeaders: true,
+    });
+
+  it("needs the current password", async () => {
+    const here = await confirmedAlex();
+
+    const error = await failureOf(change(here, "not the password"));
+
+    expect(errorCode(error)).toBe("INVALID_PASSWORD");
+    await signIn();
+  });
+
+  it("ends every other session, and gives this browser a new one", async () => {
+    const here = await confirmedAlex();
+    const elsewhere = await signIn();
+
+    const { headers } = await change(here);
+
+    expect(await auth.api.getSession({ headers: elsewhere })).toBeNull();
+    const renewed = await auth.api.getSession({
+      headers: cookiesFrom(headers),
+    });
+    expect(renewed?.user.email).toBe("alex@example.com");
+    expect(await db.$count(guestSessions)).toBe(1);
+    expect(errorCode(await failureOf(signIn()))).toBe(
+      "INVALID_EMAIL_OR_PASSWORD",
+    );
+    await signIn(alex.email, newPassword);
+  });
+});
+
+describe("signing out everywhere", () => {
+  it("ends every one of the guest's sessions, and nobody else's", async () => {
+    const here = await confirmedAlex();
+    await signIn();
+    await auth.api.signUpEmail({
+      body: { ...alex, email: "sam@example.com" },
+    });
+    const sam = await verify(await verificationToken("sam@example.com"));
+
+    const { headers } = await auth.api.revokeSessions({
+      headers: here,
+      returnHeaders: true,
+    });
+
+    expect(await auth.api.getSession({ headers: here })).toBeNull();
+    // And clears this browser's cookie, so the proxy stops counting it as
+    // signed in.
+    expect(headers.getSetCookie()).toContainEqual(
+      expect.stringMatching(/^hw-guest\.session_token=;.*Max-Age=0/i),
+    );
+    expect(await db.$count(guestSessions)).toBe(1);
+    expect(await auth.api.getSession({ headers: sam })).not.toBeNull();
+  });
+});
+
+describe("deleting an account", () => {
+  const remove = (headers: Headers, password = alex.password) =>
+    auth.api.deleteUser({ body: { password }, headers });
+
+  it("needs the password", async () => {
+    const here = await confirmedAlex();
+
+    const error = await failureOf(remove(here, "not the password"));
+
+    expect(errorCode(error)).toBe("INVALID_PASSWORD");
+    expect(await db.$count(guests)).toBe(1);
+  });
+
+  it("removes the guest, their sessions and credentials, but keeps their bookings", async () => {
+    await seed(db);
+    const [table] = await db.select().from(diningTables).limit(1);
+    await db.insert(bookings).values({
+      locationId: table.locationId,
+      tableId: table.id,
+      serviceDate: "2026-12-04",
+      startTime: "19:00",
+      endTime: "21:00",
+      partySize: 2,
+      status: "confirmed",
+      guestName: "Alex Doe",
+      guestEmail: "alex@example.com",
+      guestPhone: "416 555 0199",
+      reference: "7K3Q9P",
+      confirmedAt: new Date(),
+    });
+    const here = await confirmedAlex();
+    await signIn();
+
+    await remove(here);
+
+    expect(await db.$count(guests)).toBe(0);
+    expect(await db.$count(guestSessions)).toBe(0);
+    expect(await db.$count(guestAccounts)).toBe(0);
+    expect(await db.select().from(bookings)).toMatchObject([
+      { reference: "7K3Q9P", status: "confirmed", guestEmail: alex.email },
+    ]);
+    expect(errorCode(await failureOf(signIn()))).toBe(
+      "INVALID_EMAIL_OR_PASSWORD",
+    );
+  });
+});
+
+describe("updateGuestProfile", () => {
+  it("changes that guest's name and phone, and nobody else's", async () => {
+    const here = await confirmedAlex();
+    await auth.api.signUpEmail({
+      body: { ...alex, email: "sam@example.com", name: "Sam Lee" },
+    });
+    const session = await auth.api.getSession({ headers: here });
+
+    await updateGuestProfile(db, session!.user.id, {
+      name: "Alex Dee",
+      phone: "416 555 0199",
+    });
+
+    const rows = await db
+      .select({ email: guests.email, name: guests.name, phone: guests.phone })
+      .from(guests)
+      .orderBy(asc(guests.email));
+    expect(rows).toEqual([
+      { email: "alex@example.com", name: "Alex Dee", phone: "416 555 0199" },
+      { email: "sam@example.com", name: "Sam Lee", phone: null },
+    ]);
+    // Sessions read the guest afresh.
+    const after = await auth.api.getSession({ headers: here });
+    expect(after?.user).toMatchObject({
+      name: "Alex Dee",
+      phone: "416 555 0199",
+    });
   });
 });

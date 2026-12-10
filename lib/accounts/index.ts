@@ -23,6 +23,8 @@ export type Guest = {
   name: string;
   email: string;
   emailVerified: boolean;
+  /** Optional, and only ever set from the account settings. */
+  phone: string | null;
 };
 
 let auth: GuestAuth | undefined;
@@ -63,8 +65,8 @@ export const getCurrentGuest = cache(async (): Promise<Guest | null> => {
     headers: requestHeaders,
   });
   if (!session) return null;
-  const { id, name, email, emailVerified } = session.user;
-  return { id, name, email, emailVerified };
+  const { id, name, email, emailVerified, phone } = session.user;
+  return { id, name, email, emailVerified, phone: phone ?? null };
 });
 
 /**
