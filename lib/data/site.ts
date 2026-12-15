@@ -30,7 +30,7 @@ export function bookAgainHref({
  * at routes that will be built in later issues.
  */
 export const mainNav = [
-  { label: "Menu", href: "/#menu" },
+  { label: "Menu", href: "/menu" },
   { label: "Locations", href: "/#locations" },
   { label: "Private dining", href: "/#private-dining" },
   { label: "Order pickup", href: "/order" },

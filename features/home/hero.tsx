@@ -40,7 +40,7 @@ export function Hero() {
             <Link href={bookingHref}>Book a table</Link>
           </Button>
           <Button asChild size="lg" variant="secondary">
-            <Link href="/#menu">View the menu</Link>
+            <Link href="/menu">View the menu</Link>
           </Button>
         </div>
       </div>
