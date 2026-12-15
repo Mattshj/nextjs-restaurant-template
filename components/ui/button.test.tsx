@@ -30,6 +30,27 @@ describe("Button", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it.each(["sm", "default", "lg"] as const)(
+    "keeps its variant's text colour at size %s",
+    (size) => {
+      render(
+        <>
+          <Button size={size}>Book a table</Button>
+          <Button size={size} variant="secondary">
+            Add
+          </Button>
+        </>,
+      );
+
+      expect(screen.getByRole("button", { name: "Book a table" })).toHaveClass(
+        "text-primary-foreground",
+      );
+      expect(screen.getByRole("button", { name: "Add" })).toHaveClass(
+        "text-secondary-foreground",
+      );
+    },
+  );
+
   it("cannot be activated while disabled", async () => {
     const onClick = vi.fn();
     render(
