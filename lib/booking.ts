@@ -455,7 +455,8 @@ export const BOOKING_STARTED_MESSAGE =
   "This booking has already started, so it can't be changed online. Please contact the restaurant.";
 
 /**
- * Requests on the manage-booking page one client may make per window.
+ * Requests on the manage-booking and manage-order pages, together, that
+ * one client may make per window.
  * Each request proves ownership with a reference and email, so this is
  * what stops references being guessed.
  */
@@ -466,13 +467,18 @@ export const MANAGE_ATTEMPT_WINDOW_MINUTES = 10;
  * Normalises a reference as a guest might type it: `"hw-7k3q9p"`,
  * `" HW 7K3Q9P "` and `"7k3q9p"` all become `"7K3Q9P"`.
  *
+ * @param prefix - what people see before it: `HW` for a booking, `PU` for
+ *   a pickup order.
  * @returns the reference, or `null` if it can't be one.
  */
-export function parseReference(value: string): string | null {
+export function parseReference(
+  value: string,
+  prefix: "HW" | "PU" = "HW",
+): string | null {
   const compact = value.toUpperCase().replace(/[\s-]/g, "");
-  // Only an extra "HW": a reference can itself start with H and W.
+  // Only an extra prefix: a reference can itself start with those letters.
   const reference =
-    compact.length === REFERENCE_LENGTH + 2 && compact.startsWith("HW")
+    compact.length === REFERENCE_LENGTH + 2 && compact.startsWith(prefix)
       ? compact.slice(2)
       : compact;
   return new RegExp(`^[${REFERENCE_ALPHABET}]{${REFERENCE_LENGTH}}$`).test(

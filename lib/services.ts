@@ -80,7 +80,8 @@ export function getHoldRateLimiter(): RateLimiter {
 }
 
 /**
- * Limits manage-booking requests per client ({@link MANAGE_ATTEMPTS_PER_WINDOW}
+ * Limits requests to find, change or cancel a booking or a pickup order
+ * with its reference, per client ({@link MANAGE_ATTEMPTS_PER_WINDOW}
  * per {@link MANAGE_ATTEMPT_WINDOW_MINUTES} minutes), so references can't
  * be guessed.
  */

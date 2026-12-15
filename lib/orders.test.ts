@@ -6,13 +6,16 @@ import {
   DISH_QUANTITY_MESSAGE,
   DISH_UNAVAILABLE_MESSAGE,
   INVALID_ORDER_MESSAGE,
+  ORDER_NOT_FOUND_MESSAGE,
   ORDER_TOO_LARGE_MESSAGE,
   OrderError,
   PICKUP_NOTICE_MINUTES,
   PICKUP_WINDOW_DAYS,
+  canGuestCancel,
   findPickupItem,
   givesEnoughNotice,
   inMenuOrder,
+  parseOrderLookup,
   parseOrderRequest,
   pickupDates,
   pickupItems,
@@ -209,4 +212,52 @@ describe("givesEnoughNotice", () => {
     );
     expect(givesEnoughNotice(pickup, at("2026-12-20", 0))).toBe(false);
   });
+});
+
+describe("canGuestCancel", () => {
+  const order = { date: "2026-12-18", time: "18:15" };
+  const at = (minutes: number) => ({ date: "2026-12-18", minutes });
+  const latest = 18 * 60 + 15 - PICKUP_NOTICE_MINUTES;
+
+  it("allows it until the kitchen's notice starts", () => {
+    expect(canGuestCancel({ ...order, status: "placed" }, at(latest))).toBe(
+      true,
+    );
+    expect(canGuestCancel({ ...order, status: "placed" }, at(latest + 1))).toBe(
+      false,
+    );
+  });
+
+  it.each(["ready", "collected", "cancelled"] as const)(
+    "refuses an order that's %s, however early",
+    (status) => {
+      expect(canGuestCancel({ ...order, status }, at(0))).toBe(false);
+    },
+  );
+});
+
+describe("parseOrderLookup", () => {
+  it("reads a reference as typed, and trims the email", () => {
+    expect(
+      parseOrderLookup({ reference: "pu-7k3q9p", email: " alex@example.com " }),
+    ).toEqual({ reference: "7K3Q9P", email: "alex@example.com" });
+  });
+
+  it.each([
+    ["a reference that can't be one", { reference: "HW-1", email: "a@b.c" }],
+    ["no email", { reference: "7K3Q9P", email: "  " }],
+  ])("answers %s as if nothing matched", (_, input) => {
+    expect(() => parseOrderLookup(input)).toThrow(
+      new OrderError("order-not-found", ORDER_NOT_FOUND_MESSAGE),
+    );
+  });
+
+  it.each([null, "7K3Q9P", {}, { reference: 7, email: ["a@b.c"] }])(
+    "refuses %j",
+    (input) => {
+      expect(() => parseOrderLookup(input)).toThrow(
+        new OrderError("invalid-request", INVALID_ORDER_MESSAGE),
+      );
+    },
+  );
 });

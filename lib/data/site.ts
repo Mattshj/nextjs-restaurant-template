@@ -46,6 +46,7 @@ export const accountLink = {
 
 export const footerNav = [
   { label: "Manage a booking", href: "/manage-booking" },
+  { label: "Manage an order", href: "/manage-order" },
   { label: "Careers", href: "/careers" },
   { label: "Gift cards", href: "/gift-cards" },
   { label: "Accessibility", href: "/accessibility" },

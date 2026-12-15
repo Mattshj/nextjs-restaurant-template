@@ -29,8 +29,11 @@ describe("renderOrderEmail", () => {
     expect(text).toContain("You pay when you collect it.");
     expect(text).toContain("Reference:  PU-7K3Q9P");
     expect(text).toContain("2 x Hearth bread\n1 x Burnt honey tart");
+    expect(text).toContain(
+      "To cancel, go to https://hearthwick.example/site/manage-order at least 45 minutes before your pickup time, and enter your reference and this email address.",
+    );
     // Guests can't change orders themselves, so it says what to do.
-    expect(text).toContain("can't be changed or cancelled online");
+    expect(text).toContain("To change your order, contact the restaurant.");
   });
 
   it("says the restaurant cancelled an order, with a link to order again", () => {
@@ -42,6 +45,18 @@ describe("renderOrderEmail", () => {
 
     expect(subject).toMatch(/^Order cancelled: /);
     expect(text).toContain("The restaurant has cancelled your pickup order");
+    expect(text).toContain("https://hearthwick.example/site/order");
+  });
+
+  it("says so when the guest cancelled it themselves", () => {
+    const { text } = renderOrderEmail(
+      "order_cancelled",
+      { ...details, cancelledBy: "guest" },
+      siteUrl,
+    );
+
+    expect(text).toContain("You have cancelled your pickup order");
+    expect(text).not.toContain("The restaurant has cancelled");
     expect(text).toContain("https://hearthwick.example/site/order");
   });
 

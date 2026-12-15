@@ -4,21 +4,27 @@ import { useId, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { messageForGuest, parseReference } from "@/lib/booking";
-import type {
-  BookingLookup,
-  ManageBookingService,
-  ManagedBooking,
-} from "@/lib/types";
+import { parseReference } from "@/lib/booking";
+
+/** What a guest proves a booking or order is theirs with. */
+export type Lookup = { reference: string; email: string };
 
 type LookupFormProps = {
+  /** What is being found, as in "Find your booking". */
+  noun: "booking" | "order";
+  /** The letters people see before the reference. */
+  prefix: "HW" | "PU";
   /** Prefills the reference, e.g. from the confirmation screen's link. */
   initialReference?: string;
-  service: ManageBookingService;
-  onFound: (lookup: BookingLookup, booking: ManagedBooking) => void;
+  /**
+   * Looks for it, and shows it once found.
+   *
+   * @returns why it couldn't be, for the guest, or `null` if it was.
+   */
+  onFind: (lookup: Lookup) => Promise<string | null>;
 };
 
-type Field = keyof BookingLookup;
+type Field = keyof Lookup;
 type FieldErrors = Partial<Record<Field, string>>;
 
 const fields = ["reference", "email"] as const;
@@ -26,28 +32,26 @@ const fields = ["reference", "email"] as const;
 const labelClass = "text-sm font-semibold text-muted-on-graphite";
 const errorClass = "text-sm font-semibold text-tangerine";
 
-export const REFERENCE_FORMAT_MESSAGE =
-  "Enter the 6-character reference from your confirmation, e.g. HW-7K3Q9P.";
-export const EMAIL_MISSING_MESSAGE = "Enter the email you booked with.";
-
 /**
- * Finds a booking by reference and email. Checks the reference's format in
- * the browser so typos are caught without a round trip; whether the pair
- * matches a booking is the server's to say, with one message for any
+ * Finds a booking or a pickup order by reference and email. Checks the
+ * reference's format in the browser so typos are caught without a round
+ * trip; whether the pair matches anything is the server's to say, with one message for any
  * mismatch so the form can't be used to probe for references.
  */
 export function LookupForm({
+  noun,
+  prefix,
   initialReference = "",
-  service,
-  onFound,
+  onFind,
 }: LookupFormProps) {
-  const [values, setValues] = useState<BookingLookup>({
+  const [values, setValues] = useState<Lookup>({
     reference: initialReference,
     email: "",
   });
   const [errors, setErrors] = useState<FieldErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const usedVerb = noun === "booking" ? "booked" : "ordered";
   const baseId = useId();
   const idFor = (field: Field) => `${baseId}-${field}`;
   const errorIdFor = (field: Field) => `${baseId}-${field}-error`;
@@ -68,11 +72,13 @@ export function LookupForm({
     event.preventDefault();
     if (submitting) return;
 
-    const reference = parseReference(values.reference);
+    const reference = parseReference(values.reference, prefix);
     const email = values.email.trim();
     const nextErrors: FieldErrors = {};
-    if (!reference) nextErrors.reference = REFERENCE_FORMAT_MESSAGE;
-    if (!email) nextErrors.email = EMAIL_MISSING_MESSAGE;
+    if (!reference) {
+      nextErrors.reference = `Enter the 6-character reference from your confirmation, e.g. ${prefix}-7K3Q9P.`;
+    }
+    if (!email) nextErrors.email = `Enter the email you ${usedVerb} with.`;
     setErrors(nextErrors);
     setFailure(null);
     const firstInvalid = fields.find((field) => nextErrors[field]);
@@ -81,15 +87,9 @@ export function LookupForm({
       return;
     }
 
-    const lookup = { reference, email };
     setSubmitting(true);
-    try {
-      onFound(lookup, await service.findBooking(lookup));
-    } catch (error) {
-      setFailure(messageForGuest(error));
-    } finally {
-      setSubmitting(false);
-    }
+    setFailure(await onFind({ reference, email }));
+    setSubmitting(false);
   }
 
   function fieldProps(field: Field) {
@@ -125,10 +125,10 @@ export function LookupForm({
           id={`${baseId}-title`}
           className="font-heading text-2xl font-extrabold tracking-heading"
         >
-          Find your booking
+          Find your {noun}
         </h2>
         <p className={labelClass}>
-          Use the reference from your confirmation and the email you booked
+          Use the reference from your confirmation and the email you {usedVerb}{" "}
           with.
         </p>
       </div>
@@ -136,14 +136,14 @@ export function LookupForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-2">
           <label htmlFor={idFor("reference")} className={labelClass}>
-            Booking reference
+            {noun === "booking" ? "Booking" : "Order"} reference
           </label>
           <Input
             {...fieldProps("reference")}
             autoComplete="off"
             autoCapitalize="characters"
             spellCheck={false}
-            placeholder="HW-XXXXXX"
+            placeholder={`${prefix}-XXXXXX`}
           />
           {errorFor("reference")}
         </div>
@@ -173,7 +173,7 @@ export function LookupForm({
         disabled={submitting}
         className="w-full font-bold sm:w-auto sm:self-start"
       >
-        {submitting ? "Finding your booking…" : "Find booking"}
+        {submitting ? `Finding your ${noun}…` : `Find ${noun}`}
       </Button>
     </form>
   );

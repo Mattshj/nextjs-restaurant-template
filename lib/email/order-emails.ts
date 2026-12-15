@@ -3,7 +3,7 @@ import { format } from "date-fns";
 import { formatTime, parseIsoDate } from "@/lib/booking";
 import { locations } from "@/lib/data/locations";
 import type { OrderEmailDetails, OrderEmailKind } from "@/lib/db/schema";
-import { formatOrderReference } from "@/lib/orders";
+import { PICKUP_NOTICE_MINUTES, formatOrderReference } from "@/lib/orders";
 
 import type { EmailContent } from "./mailer";
 import { siteLink } from "./site-link";
@@ -19,12 +19,15 @@ const headlines: Record<OrderEmailKind, { subject: string; lead: string }> = {
   },
 };
 
+const CANCELLED_BY_GUEST =
+  "You have cancelled your pickup order, so there is nothing to collect or pay.";
+
 /**
- * The email telling a guest their pickup order was placed, or that the
- * restaurant cancelled it. Plain text, like the booking emails, and like
+ * The email telling a guest their pickup order was placed, or cancelled,
+ * and whether they or the restaurant cancelled it. Plain text, like the booking emails, and like
  * them without prices, an address or a phone number until real ones exist.
  *
- * @param siteUrl - the site's base URL, for the link to order again.
+ * @param siteUrl - the site's base URL, for links to cancel or order again.
  */
 export function renderOrderEmail(
   kind: OrderEmailKind,
@@ -44,7 +47,7 @@ export function renderOrderEmail(
     text: [
       `Hi ${details.guestName},`,
       "",
-      lead,
+      details.cancelledBy === "guest" ? CANCELLED_BY_GUEST : lead,
       "",
       `Where:      ${place}`,
       `Pickup:     ${when}`,
@@ -53,7 +56,7 @@ export function renderOrderEmail(
       ...details.items.map(({ name, quantity }) => `${quantity} x ${name}`),
       "",
       kind === "order_confirmed"
-        ? "Orders can't be changed or cancelled online. If your plans change, contact the restaurant with your reference."
+        ? `To cancel, go to ${siteLink(siteUrl, "manage-order")} at least ${PICKUP_NOTICE_MINUTES} minutes before your pickup time, and enter your reference and this email address. To change your order, contact the restaurant.`
         : `To order again, go to ${siteLink(siteUrl, "order")}`,
       "",
       "Hearthwick",

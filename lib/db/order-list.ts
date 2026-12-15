@@ -12,6 +12,7 @@ import {
 import type { DayOrder, LocationId, OrderStatus } from "@/lib/types";
 
 import type { Database } from "./client";
+import { readOrderItems } from "./orders";
 import { enqueueOrderEmail } from "./outbox";
 import { locations, orderItems, orderMoves, orders, staff } from "./schema";
 
@@ -23,8 +24,8 @@ import { locations, orderItems, orderMoves, orders, staff } from "./schema";
 
 /**
  * Every order for pickup at a location on a date, by pickup time then when
- * it was placed, with its dishes in menu order and the staff member behind
- * its latest move. Two queries, however many orders there are.
+ * it was placed, with its dishes in menu order and who made its latest
+ * move. Two queries, however many orders there are.
  */
 export async function listDayOrders(
   db: Database,
@@ -40,6 +41,7 @@ export async function listDayOrders(
       guestPhone: orders.guestPhone,
       notes: orders.notes,
       movedBy: staff.name,
+      byGuest: orderMoves.byGuest,
     })
     .from(orders)
     // An order reaches each status once, so this matches at most one move.
@@ -84,6 +86,7 @@ export async function listDayOrders(
         .map(({ id, name, quantity }) => ({ id, name, quantity })),
     ),
     movedBy: row.movedBy,
+    cancelledByGuest: row.byGuest ?? false,
   }));
 }
 
@@ -154,14 +157,7 @@ export async function moveOrder(
       .insert(orderMoves)
       .values({ orderId, status: to, staffId, movedAt: now });
     if (to === "cancelled") {
-      const items = await tx
-        .select({
-          id: orderItems.menuItemId,
-          name: orderItems.name,
-          quantity: orderItems.quantity,
-        })
-        .from(orderItems)
-        .where(eq(orderItems.orderId, orderId));
+      const items = await readOrderItems(tx, orderId);
       await enqueueOrderEmail(tx, {
         kind: "order_cancelled",
         orderId,
@@ -172,10 +168,7 @@ export async function moveOrder(
           locationId: order.locationId,
           date: order.date,
           time: order.time.slice(0, 5),
-          items: inMenuOrder(items).map(({ name, quantity }) => ({
-            name,
-            quantity,
-          })),
+          items: items.map(({ name, quantity }) => ({ name, quantity })),
         },
       });
     }

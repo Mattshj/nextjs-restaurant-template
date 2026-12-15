@@ -18,7 +18,7 @@ import { OrderControls } from "./order-controls";
  * One location's pickup orders for one day, grouped by pickup time: the
  * reference, who it's for, every dish and any special requests. Staff mark
  * each order ready, then collected, or cancel it; the last move says who
- * made it. Finished orders stay listed, muted.
+ * made it, or that the guest cancelled. Finished orders stay listed, muted.
  */
 export function OrderList({ day }: { day: DayOrders }) {
   const { locationId, date, today, orders } = day;
@@ -140,9 +140,10 @@ function OrderCard({ order, due }: { order: DayOrder; due: boolean }) {
       )}
 
       <div className="mt-auto flex flex-col gap-3">
-        {order.movedBy && (
+        {(order.cancelledByGuest || order.movedBy) && (
           <p className="text-sm text-muted-foreground">
-            {badge.label} by {order.movedBy}
+            {badge.label} by{" "}
+            {order.cancelledByGuest ? "the guest" : order.movedBy}
           </p>
         )}
         <OrderControls order={order} due={due} />

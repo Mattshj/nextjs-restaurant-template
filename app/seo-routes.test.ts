@@ -17,6 +17,7 @@ describe("sitemap", () => {
       "https://hearthwick.example/order",
       "https://hearthwick.example/private-dining",
       "https://hearthwick.example/manage-booking",
+      "https://hearthwick.example/manage-order",
       "https://hearthwick.example/gift-cards",
       "https://hearthwick.example/careers",
       "https://hearthwick.example/accessibility",

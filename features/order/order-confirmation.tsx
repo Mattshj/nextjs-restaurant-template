@@ -1,11 +1,16 @@
 "use client";
 
 import { format } from "date-fns";
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import { formatTime, parseIsoDate } from "@/lib/booking";
-import { formatOrderReference } from "@/lib/orders";
+import {
+  MANAGE_ORDER_PATH,
+  PICKUP_NOTICE_MINUTES,
+  formatOrderReference,
+} from "@/lib/orders";
 import type { PlacedOrder } from "@/lib/types";
 
 type OrderConfirmationProps = {
@@ -90,12 +95,20 @@ export function OrderConfirmation({
 
       <div className="flex flex-col items-start gap-5">
         <p className="max-w-2xl text-muted-on-graphite">
-          Orders can&rsquo;t be changed or cancelled online. If your plans
-          change, contact the restaurant with your reference.
+          If your plans change, you can cancel online until{" "}
+          {PICKUP_NOTICE_MINUTES} minutes before your pickup time. To change
+          your order, contact the restaurant with your reference.
         </p>
-        <Button type="button" variant="outline" onClick={onOrderAgain}>
-          Place another order
-        </Button>
+        <div className="flex flex-wrap gap-3">
+          <Button type="button" variant="outline" onClick={onOrderAgain}>
+            Place another order
+          </Button>
+          <Button asChild variant="ghost">
+            <Link href={`${MANAGE_ORDER_PATH}?reference=${order.reference}`}>
+              Manage this order
+            </Link>
+          </Button>
+        </div>
       </div>
     </div>
   );

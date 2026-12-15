@@ -11,7 +11,6 @@ import { createMockBookingService } from "@/lib/mock/bookings";
 import type { BookingService, ManageBookingService } from "@/lib/types";
 
 import { CHOOSE_TIME_MESSAGE } from "./change-booking-form";
-import { EMAIL_MISSING_MESSAGE, REFERENCE_FORMAT_MESSAGE } from "./lookup-form";
 import {
   BOOKING_CANCELLED_NOTICE,
   BOOKING_CHANGED_NOTICE,
@@ -78,8 +77,14 @@ describe("ManageBooking", () => {
 
       await user.click(screen.getByRole("button", { name: "Find booking" }));
 
-      expect(screen.getByText(REFERENCE_FORMAT_MESSAGE)).toBeInTheDocument();
-      expect(screen.getByText(EMAIL_MISSING_MESSAGE)).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Enter the 6-character reference from your confirmation, e.g. HW-7K3Q9P.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Enter the email you booked with."),
+      ).toBeInTheDocument();
       expect(screen.getByLabelText("Booking reference")).toHaveFocus();
       expect(screen.getByLabelText("Booking reference")).toHaveAttribute(
         "aria-invalid",
