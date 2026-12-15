@@ -103,6 +103,7 @@ The approved homepage design is [docs/design-reference/homepage-design-reference
 
 - shadcn/ui is the base. Add a component with `pnpm shadcn add <name>` (uses the locked version) only when a section needs it, then restyle it to the tokens and change its `cn` import to `@/lib/utils`.
 - Button variants: `primary` (default), `secondary`, `outline`, `ghost`. Badge variants: `default`, `subtle` (inside cards), `primary`, `secondary`. Toggle-group variants: `default` (cream surfaces), `dark` (inside `surface-dark`).
+- `Input` and `Textarea` are filled cream, for graphite panels and cream-light cards. Straight on the page background they'd be invisible: give them `border border-muted-foreground bg-card` there.
 - Build custom only where shadcn has no fit: `GuestStepper`, `SectionHeader`, `SiteHeader`, `SiteFooter`.
 
 ## Conventions

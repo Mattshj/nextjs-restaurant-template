@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { PhotoLayout } from "@/components/photo-layout";
 import { NewLinkForm } from "@/features/account/new-link-form";
 import { VerifyEmailForm } from "@/features/account/verify-email-form";
 import { VERIFICATION_LINK_LIFETIME } from "@/lib/accounts/rules";
@@ -27,7 +28,7 @@ export default function VerifyEmailPage({
 }: PageProps<"/verify-email">) {
   return (
     <main id="main-content" className="flex-1">
-      <div className="page-container flex flex-col gap-8 py-12 md:gap-10 md:py-16">
+      <PhotoLayout room="riverside">
         <h1 className="font-heading text-4xl font-extrabold tracking-display md:text-5xl">
           Confirm your email
         </h1>
@@ -52,7 +53,7 @@ export default function VerifyEmailPage({
             <NewLinkForm />
           </div>
         </section>
-      </div>
+      </PhotoLayout>
     </main>
   );
 }

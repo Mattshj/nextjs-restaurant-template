@@ -46,7 +46,7 @@ export function GuestSearchForm() {
           maxLength={GUEST_QUERY_MAX}
           autoComplete="off"
           aria-describedby="guest-search-hint"
-          className="h-11 min-w-0 flex-1 sm:max-w-md"
+          className="h-11 min-w-0 flex-1 border border-muted-foreground bg-card sm:max-w-md"
         />
         <Button type="submit">Search</Button>
       </div>

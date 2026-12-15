@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { PhotoLayout } from "@/components/photo-layout";
 import { RedirectIfSignedIn } from "@/features/account/redirect-if-signed-in";
 import { SignUpForm } from "@/features/account/sign-up-form";
 import { GUEST_SIGN_IN_PATH } from "@/lib/accounts/rules";
@@ -21,7 +22,7 @@ export default function SignUpPage() {
       <Suspense fallback={null}>
         <RedirectIfSignedIn />
       </Suspense>
-      <div className="page-container flex flex-col gap-8 py-12 md:gap-10 md:py-16">
+      <PhotoLayout room="riverside">
         <div className="flex max-w-2xl flex-col gap-4">
           <h1 className="font-heading text-4xl font-extrabold tracking-display md:text-5xl">
             Create an account
@@ -41,7 +42,7 @@ export default function SignUpPage() {
         <div className="w-full max-w-xl rounded-banner surface-dark p-6 md:p-8">
           <SignUpForm />
         </div>
-      </div>
+      </PhotoLayout>
     </main>
   );
 }

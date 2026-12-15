@@ -167,6 +167,7 @@ export function GuestNotes({
           aria-describedby={
             state.message ? `${ids.hint} ${ids.failure}` : ids.hint
           }
+          className="border border-muted-foreground bg-card"
         />
         <Failure id={ids.failure} message={state.message} />
         <Button
