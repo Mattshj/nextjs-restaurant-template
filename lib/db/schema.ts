@@ -24,6 +24,7 @@ import {
 import type {
   BookingEventKind,
   BookingSlot,
+  EnquiryStatus,
   OrderItem,
   OrderStatus,
 } from "@/lib/types";
@@ -518,24 +519,31 @@ export const accountEmailKinds = [
 /** Emails about a pickup order; each row of these kinds names its order. */
 export const orderEmailKinds = ["order_confirmed", "order_cancelled"] as const;
 
+/** Emails about a private dining enquiry; each stands alone. */
+export const enquiryEmailKinds = ["enquiry_received"] as const;
+
 export type BookingEmailKind = (typeof bookingEmailKinds)[number];
 export type AccountEmailKind = (typeof accountEmailKinds)[number];
 export type OrderEmailKind = (typeof orderEmailKinds)[number];
-export type EmailKind = BookingEmailKind | AccountEmailKind | OrderEmailKind;
+export type EnquiryEmailKind = (typeof enquiryEmailKinds)[number];
+export type EmailKind =
+  BookingEmailKind | AccountEmailKind | OrderEmailKind | EnquiryEmailKind;
 
 /**
  * Which email an outbox row is. Each new kind gets a new type rather than
  * `ALTER TYPE … ADD VALUE`, which PostgreSQL can't use in the transaction
  * that adds it (the reminder index below uses `booking_reminder`). The
  * column can only change type once the checks and indexes that compare it
- * are gone, so migration 0023 drops them, 0024 moves the column and puts
- * them back, and 0025 drops the old type.
+ * are gone, so migration 0026 drops them, 0027 moves the column and puts
+ * them back, and 0028 drops the old type.
  */
-export const queuedEmailKind = pgEnum("queued_email_kind", [
+export const emailMessageKind = pgEnum("email_message_kind", [
   ...bookingEmailKinds,
   ...accountEmailKinds,
   ...orderEmailKinds,
+  ...enquiryEmailKinds,
 ]);
+
 /** Where an email is in the outbox: waiting, sent, or given up on. */
 export const emailStatus = pgEnum("email_status", [
   "pending",
@@ -581,6 +589,19 @@ export type OrderEmailDetails = {
   items: Pick<OrderItem, "name" | "quantity">[];
 };
 
+/**
+ * What an enquiry's acknowledgement repeats back. Not the guest's own
+ * words (message, occasion, budget): anyone can type someone else's email
+ * into the form, and it mustn't carry their text to a stranger.
+ */
+export type EnquiryEmailDetails = {
+  name: string;
+  locationId: string;
+  /** `YYYY-MM-DD`. */
+  date: string;
+  partySize: number;
+};
+
 /** An email's kind with the details it is written from. */
 export type BookingEmail = {
   kind: BookingEmailKind;
@@ -589,6 +610,10 @@ export type BookingEmail = {
 export type AccountEmail = {
   kind: AccountEmailKind;
   details: AccountEmailDetails;
+};
+export type EnquiryEmail = {
+  kind: EnquiryEmailKind;
+  details: EnquiryEmailDetails;
 };
 
 export type OrderEmail = {
@@ -599,7 +624,7 @@ export type OrderEmail = {
 /** An outbox row's kind, booking and details, which go together. */
 export type OutboxEmailContent =
   | (BookingEmail & { bookingId: string })
-  | (AccountEmail & { bookingId: null })
+  | ((AccountEmail | EnquiryEmail) & { bookingId: null })
   | (OrderEmail & { bookingId: null; orderId: string });
 
 /**
@@ -607,15 +632,15 @@ export type OutboxEmailContent =
  * email is written in the same transaction as the booking change it
  * reports, so a change is never made without its email queued, nor an
  * email queued for a change that rolled back. Account emails (verifying
- * an email, password resets) have no booking, and a pickup order's emails
- * name their order instead. The background worker
+ * an email, password resets) and enquiry emails have no booking, and a
+ * pickup order's emails name their order instead. The background worker
  * sends due rows; see docs/architecture/c4.md.
  */
 export const emailOutbox = pgTable(
   "email_outbox",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    kind: queuedEmailKind("kind").notNull(),
+    kind: emailMessageKind("kind").notNull(),
     /** Set for booking emails only (`email_outbox_booking_kind`). */
     bookingId: uuid("booking_id").references(() => bookings.id, {
       onDelete: "cascade",
@@ -627,7 +652,12 @@ export const emailOutbox = pgTable(
     /** The guest's address when the email was queued. */
     recipient: text("recipient").notNull(),
     details: jsonb("details")
-      .$type<BookingEmailDetails | AccountEmailDetails | OrderEmailDetails>()
+      .$type<
+        | BookingEmailDetails
+        | AccountEmailDetails
+        | OrderEmailDetails
+        | EnquiryEmailDetails
+      >()
       .notNull(),
     status: emailStatus("status").notNull().default("pending"),
     /** Send attempts so far, counted when a worker claims the row. */
@@ -670,7 +700,7 @@ export const emailOutbox = pgTable(
       "email_outbox_sent_at",
       sql`(${table.status} = 'sent') = (${table.sentAt} is not null)`,
     ),
-    // Booking emails name their booking; account emails have none.
+    // Booking emails name their booking; account and enquiry emails have none.
     check(
       "email_outbox_booking_kind",
       sql`(${table.kind} in (${sql.raw(
@@ -788,6 +818,123 @@ export const bookingEvents = pgTable(
     check(
       "booking_events_changed_details",
       sql`${table.kind} <> 'changed' or (${table.details} ?& array['from', 'to'] and jsonb_typeof(${table.details} -> 'from') = 'object' and jsonb_typeof(${table.details} -> 'to') = 'object' and (${table.details} -> 'from') ?& array['date', 'time', 'partySize'] and (${table.details} -> 'to') ?& array['date', 'time', 'partySize'])`,
+    ),
+  ],
+);
+
+/**
+ * Where an enquiry is, as staff work through it. Labels and what each
+ * means are in `lib/enquiries/rules.ts`.
+ */
+export const enquiryStatuses = [
+  "new",
+  "contacted",
+  "confirmed",
+  "closed",
+] as const satisfies readonly EnquiryStatus[];
+export const enquiryStatus = pgEnum("enquiry_status", enquiryStatuses);
+
+/**
+ * Private dining enquiries, as sent from `/private-dining`
+ * (lib/db/enquiries.ts). An enquiry reserves nothing: staff read it at
+ * `/host/enquiries`, reply by hand and move it through the statuses.
+ * Optional answers are null when the guest left them out, never blank.
+ *
+ * The limits match `validateEnquiry` (lib/enquiries/rules.ts). A field is
+ * blank unless it has a character that isn't whitespace: btrim() strips
+ * only spaces, so it would let a newline through.
+ */
+export const enquiries = pgTable(
+  "enquiries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    guestName: text("guest_name").notNull(),
+    guestEmail: text("guest_email").notNull(),
+    guestPhone: text("guest_phone"),
+    locationId: text("location_id")
+      .notNull()
+      .references(() => locations.id),
+    eventDate: date("event_date").notNull(),
+    partySize: smallint("party_size").notNull(),
+    /** In the guest's own words, e.g. "about 60 a head": never a price we quote. */
+    budget: text("budget"),
+    occasion: text("occasion"),
+    message: text("message"),
+    status: enquiryStatus("status").notNull().default("new"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    // Staff list enquiries by status, newest first.
+    index("enquiries_status_created_idx").on(table.status, table.createdAt),
+    check(
+      "enquiries_guest_name",
+      sql`char_length(${table.guestName}) <= 100 and ${table.guestName} ~ '[^[:space:]]'`,
+    ),
+    check(
+      "enquiries_guest_email",
+      sql`char_length(${table.guestEmail}) <= 254 and ${table.guestEmail} ~ '^[^[:space:]@]+@[^[:space:]@]+$'`,
+    ),
+    check(
+      "enquiries_guest_phone",
+      sql`${table.guestPhone} is null or (char_length(${table.guestPhone}) <= 30 and ${table.guestPhone} ~ '[0-9]')`,
+    ),
+    // Three digits catches typing slips; it says nothing about a room's size.
+    check(
+      "enquiries_party_size_range",
+      sql`${table.partySize} between 2 and 999`,
+    ),
+    // From the day it was sent to two years on, with a day either side: the
+    // day is the location's, and this is judged in UTC.
+    check(
+      "enquiries_event_date_range",
+      sql`${table.eventDate} between (${table.createdAt} at time zone 'UTC')::date - 1 and (${table.createdAt} at time zone 'UTC')::date + 731`,
+    ),
+    check(
+      "enquiries_budget",
+      sql`${table.budget} is null or (char_length(${table.budget}) <= 100 and ${table.budget} ~ '[^[:space:]]')`,
+    ),
+    check(
+      "enquiries_occasion",
+      sql`${table.occasion} is null or (char_length(${table.occasion}) <= 100 and ${table.occasion} ~ '[^[:space:]]')`,
+    ),
+    check(
+      "enquiries_message",
+      sql`${table.message} is null or (char_length(${table.message}) <= 1000 and ${table.message} ~ '[^[:space:]]')`,
+    ),
+  ],
+);
+
+/**
+ * Append-only record of each status change to an enquiry: from what, to
+ * what, when and by whom. Written in the same transaction as the change,
+ * as `booking_events` is for bookings. Never shown to guests.
+ */
+export const enquiryStatusChanges = pgTable(
+  "enquiry_status_changes",
+  {
+    id: bigint("id", { mode: "number" })
+      .primaryKey()
+      .generatedAlwaysAsIdentity(),
+    enquiryId: uuid("enquiry_id")
+      .notNull()
+      .references(() => enquiries.id, { onDelete: "cascade" }),
+    fromStatus: enquiryStatus("from_status").notNull(),
+    toStatus: enquiryStatus("to_status").notNull(),
+    /** Null once their account has been removed: the change stays. */
+    staffId: uuid("staff_id").references((): AnyPgColumn => staff.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("enquiry_status_changes_enquiry_idx").on(table.enquiryId, table.id),
+    check(
+      "enquiry_status_changes_differ",
+      sql`${table.fromStatus} <> ${table.toStatus}`,
     ),
   ],
 );

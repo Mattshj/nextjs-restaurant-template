@@ -420,6 +420,46 @@ export type GuestProfileBooking = {
   timeline: StaffTimelineEvent[];
 };
 
+/** A private dining enquiry, checked; `null` for what the guest left out. */
+export type Enquiry = {
+  name: string;
+  email: string;
+  phone: string | null;
+  locationId: LocationId;
+  /** The day of the event, `YYYY-MM-DD`. */
+  date: string;
+  partySize: number;
+  /** In the guest's own words. */
+  budget: string | null;
+  occasion: string | null;
+  message: string | null;
+};
+
+/** Where an enquiry is, as staff work through it. */
+export type EnquiryStatus = "new" | "contacted" | "confirmed" | "closed";
+
+/** One change to an enquiry's status. */
+export type EnquiryStatusChange = {
+  id: number;
+  to: EnquiryStatus;
+  /** The staff member who made it; `null` once their account is removed. */
+  by: string | null;
+  /** ISO 8601 timestamp. */
+  at: string;
+};
+
+/** An enquiry as staff see it, with how its status got where it is. */
+export type StaffEnquiry = Enquiry & {
+  id: string;
+  status: EnquiryStatus;
+  /** When it was sent, as an ISO 8601 timestamp. */
+  sentAt: string;
+  /** The location's IANA timezone, for showing when things happened. */
+  timeZone: string;
+  /** Oldest first. */
+  changes: EnquiryStatusChange[];
+};
+
 /**
  * Counts attempts per key in a fixed time window, e.g. hold requests per
  * client. Implementations: PostgreSQL (lib/db/rate-limit.ts), shared by

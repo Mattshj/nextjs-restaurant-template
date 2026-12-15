@@ -1,0 +1,1 @@
+DROP TYPE "public"."queued_email_kind";

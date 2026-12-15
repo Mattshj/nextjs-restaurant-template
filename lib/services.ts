@@ -22,6 +22,10 @@ import { getDb } from "@/lib/db";
 import { createDatabaseBookingService } from "@/lib/db/bookings";
 import { createDatabaseOrderService } from "@/lib/db/orders";
 import { createDatabaseRateLimiter } from "@/lib/db/rate-limit";
+import {
+  ENQUIRIES_PER_WINDOW,
+  ENQUIRY_WINDOW_MINUTES,
+} from "@/lib/enquiries/rules";
 import { createMockBookingService } from "@/lib/mock/bookings";
 import { createMemoryRateLimiter } from "@/lib/mock/rate-limit";
 import {
@@ -154,6 +158,15 @@ export function getOrderRateLimiter(): RateLimiter {
     ORDER_ATTEMPTS_PER_WINDOW,
     ORDER_ATTEMPT_WINDOW_MINUTES,
   );
+}
+
+/**
+ * Limits private dining enquiries per client ({@link ENQUIRIES_PER_WINDOW}
+ * per {@link ENQUIRY_WINDOW_MINUTES} minutes): each one emails the address
+ * it was sent with.
+ */
+export function getEnquiryRateLimiter(): RateLimiter {
+  return rateLimiter("enquiry", ENQUIRIES_PER_WINDOW, ENQUIRY_WINDOW_MINUTES);
 }
 
 /**
