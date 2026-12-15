@@ -583,6 +583,9 @@ describe("resetting a forgotten password", () => {
 
     await sendDueEmails(db, mailer, {
       siteUrl: new URL("https://hearthwick.example"),
+      // Both were queued a moment ago, by PostgreSQL's finer clock: a second
+      // later they are certainly due.
+      now: () => new Date(Date.now() + 1000),
     });
 
     // The verification email and the reset email.
