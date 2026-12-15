@@ -3,6 +3,7 @@
 import { format } from "date-fns";
 import { useEffect, useRef, useState } from "react";
 
+import { LookupForm } from "@/components/lookup-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AddToCalendar } from "@/features/booking/add-to-calendar";
@@ -25,7 +26,6 @@ import type {
 
 import { actionManageService } from "./action-service";
 import { ChangeBookingForm } from "./change-booking-form";
-import { LookupForm } from "./lookup-form";
 
 type ManageBookingProps = {
   /** Prefills the lookup form's reference, e.g. from `?reference=`. */
@@ -69,9 +69,17 @@ export function ManageBooking({
   if (!found) {
     return (
       <LookupForm
+        noun="booking"
+        prefix="HW"
         initialReference={initialReference}
-        service={service}
-        onFound={(lookup, booking) => show({ lookup, booking })}
+        onFind={async (lookup) => {
+          try {
+            show({ lookup, booking: await service.findBooking(lookup) });
+            return null;
+          } catch (error) {
+            return messageForGuest(error);
+          }
+        }}
       />
     );
   }

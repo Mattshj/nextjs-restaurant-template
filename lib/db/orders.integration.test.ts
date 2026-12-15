@@ -3,11 +3,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   ORDERS_PER_PICKUP_TIME,
+  ORDER_CLOSED_MESSAGES,
+  ORDER_NOT_FOUND_MESSAGE,
   OrderError,
   PICKUP_TIME_UNAVAILABLE_MESSAGE,
   PICKUP_WINDOW_DAYS,
 } from "@/lib/orders";
-import type { OrderRequest } from "@/lib/types";
+import type { OrderRequest, OrderStatus } from "@/lib/types";
 import { connectTestDb, truncateAll } from "@/tests/integration/db";
 
 import { violates } from "./errors";
@@ -19,6 +21,7 @@ import {
   orderMoves,
   orders,
   serviceTimes,
+  staff,
 } from "./schema";
 import { seed } from "./seed";
 
@@ -104,6 +107,118 @@ describe("getPickupOptions", () => {
     expect(days.map((day) => day.date)).not.toContain(MONDAY);
     expect(days).toHaveLength(PICKUP_WINDOW_DAYS);
   });
+});
+
+describe("findOrder and cancelOrder", () => {
+  const EMAIL = order.guest.email;
+  const notFound = new OrderError("order-not-found", ORDER_NOT_FOUND_MESSAGE);
+  const closed = (status: OrderStatus) =>
+    new OrderError("order-closed", ORDER_CLOSED_MESSAGES[status]);
+
+  it("finds an order by its reference and email, in any case", async () => {
+    const { reference } = await service.placeOrder(order);
+
+    await expect(
+      service.findOrder({ reference, email: "ALEX@example.com" }),
+    ).resolves.toEqual({
+      reference,
+      status: "placed",
+      locationId: "downtown",
+      date: FRIDAY,
+      time: "18:15",
+      guestName: "Alex Doe",
+      items: order.items,
+      canCancel: true,
+    });
+  });
+
+  it("gives one answer whichever part is wrong, and cancels nothing", async () => {
+    const { reference } = await service.placeOrder(order);
+
+    for (const lookup of [
+      { reference, email: "someone@example.com" },
+      { reference: "222222", email: EMAIL },
+    ]) {
+      await expect(service.findOrder(lookup)).rejects.toThrow(notFound);
+      await expect(service.cancelOrder(lookup)).rejects.toThrow(notFound);
+    }
+    expect(await db.select().from(orders)).toMatchObject([
+      { status: "placed" },
+    ]);
+  });
+
+  it("cancels an order, recording the guest and queuing their email", async () => {
+    const { reference } = await service.placeOrder(order);
+
+    await expect(
+      service.cancelOrder({ reference, email: EMAIL }),
+    ).resolves.toMatchObject({
+      reference,
+      status: "cancelled",
+      canCancel: false,
+    });
+
+    expect(await db.select().from(orderMoves)).toMatchObject([
+      { status: "cancelled", byGuest: true, staffId: null, movedAt: NOW },
+    ]);
+    expect(
+      await db
+        .select()
+        .from(emailOutbox)
+        .where(eq(emailOutbox.kind, "order_cancelled")),
+    ).toMatchObject([
+      { recipient: EMAIL, details: { reference, cancelledBy: "guest" } },
+    ]);
+    await expect(
+      service.cancelOrder({ reference, email: EMAIL }),
+    ).rejects.toThrow(closed("cancelled"));
+  });
+
+  it("gives the pickup time back", async () => {
+    const placed = [];
+    for (let count = 0; count < ORDERS_PER_PICKUP_TIME; count++) {
+      placed.push(await service.placeOrder(order));
+    }
+    expect(await timesOn(FRIDAY)).not.toContain(order.time);
+
+    await service.cancelOrder({ reference: placed[0].reference, email: EMAIL });
+
+    expect(await timesOn(FRIDAY)).toContain(order.time);
+  });
+
+  it("stops 45 minutes before pickup, by the location's clock", async () => {
+    const { reference } = await service.placeOrder({
+      ...order,
+      date: TODAY,
+      time: "18:15",
+    });
+    const lookup = { reference, email: EMAIL };
+    // 17:31 in Toronto.
+    const late = serviceAt(new Date("2026-12-15T22:31:00Z"));
+
+    await expect(late.findOrder(lookup)).resolves.toMatchObject({
+      status: "placed",
+      canCancel: false,
+    });
+    await expect(late.cancelOrder(lookup)).rejects.toThrow(closed("placed"));
+    // 17:30.
+    await expect(
+      serviceAt(new Date("2026-12-15T22:30:00Z")).cancelOrder(lookup),
+    ).resolves.toMatchObject({ status: "cancelled" });
+  });
+
+  it.each(["ready", "collected"] as const)(
+    "refuses once staff have marked it %s",
+    async (status) => {
+      const { reference } = await service.placeOrder(order);
+      await db.update(orders).set({ status });
+
+      await expect(
+        service.cancelOrder({ reference, email: EMAIL }),
+      ).rejects.toThrow(closed(status));
+      expect(await db.$count(orderMoves)).toBe(0);
+    },
+  );
 });
 
 describe("placeOrder", () => {
@@ -348,6 +463,24 @@ describe("constraints", () => {
       await expect(
         db.insert(orderMoves).values({ orderId, status: "ready" }),
       ).rejects.toThrow();
+    });
+
+    it("let a guest cancel, and make no other move", async () => {
+      const byGuest = { orderId, byGuest: true };
+      await expect(
+        db.insert(orderMoves).values({ ...byGuest, status: "ready" }),
+      ).rejects.toSatisfy(breaks("order_moves_by_guest"));
+      const [{ id: staffId }] = await db
+        .insert(staff)
+        .values({ name: "Sam Host", email: "sam.moves@example.com" })
+        .returning({ id: staff.id });
+      await expect(
+        db
+          .insert(orderMoves)
+          .values({ ...byGuest, status: "cancelled", staffId }),
+      ).rejects.toSatisfy(breaks("order_moves_by_guest"));
+      await db.delete(staff);
+      await db.insert(orderMoves).values({ ...byGuest, status: "cancelled" });
     });
 
     it("name the order on its emails, and only on those", async () => {

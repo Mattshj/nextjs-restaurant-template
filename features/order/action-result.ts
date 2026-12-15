@@ -9,6 +9,10 @@ export type OrderResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: OrderErrorCode; message: string };
 
+/** For a failure that isn't an {@link OrderError}, e.g. a lost connection. */
+export const ORDER_REQUEST_FAILED_MESSAGE =
+  "Something went wrong. Please try again.";
+
 /**
  * Runs an order operation on the server and turns an {@link OrderError}
  * into a failed result.

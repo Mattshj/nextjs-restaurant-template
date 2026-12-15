@@ -24,6 +24,7 @@ function order(overrides: Partial<DayOrder> = {}): DayOrder {
       { id: "honey-tart", name: "Burnt honey tart", quantity: 1 },
     ],
     movedBy: null,
+    cancelledByGuest: false,
     ...overrides,
   };
 }
@@ -99,6 +100,18 @@ describe("OrderList", () => {
     );
 
     expect(screen.getByText("Ready by Sam Host")).toBeInTheDocument();
+  });
+
+  it("says when the guest cancelled it themselves", () => {
+    render(
+      <OrderList
+        day={day({
+          orders: [order({ status: "cancelled", cancelledByGuest: true })],
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Cancelled by the guest")).toBeInTheDocument();
   });
 
   it("counts cancelled orders apart, without their dishes", () => {

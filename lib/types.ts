@@ -547,7 +547,22 @@ export type PlacedOrder = Pick<
   guestEmail: string;
 };
 
-/** Pickup orders, as the order page's Server Actions use them. */
+/** What opens an order: guests don't sign in to order. */
+export type OrderLookup = {
+  /** Without the `PU-` prefix. */
+  reference: string;
+  /** The email it was placed with, in any case. */
+  email: string;
+};
+
+/** An order as the guest who placed it sees it later. */
+export type ManagedOrder = Omit<PlacedOrder, "guestEmail"> & {
+  status: OrderStatus;
+  /** Whether the guest can still cancel it online. */
+  canCancel: boolean;
+};
+
+/** Pickup orders, as the guest's Server Actions use them. */
 export type OrderService = {
   /** The days and times left at a location, over the pickup window. */
   getPickupOptions(locationId: LocationId): Promise<PickupOptions>;
@@ -558,9 +573,26 @@ export type OrderService = {
    *   soon, or not one the location offers.
    */
   placeOrder(request: OrderRequest): Promise<PlacedOrder>;
+  /**
+   * Finds an order by reference and email.
+   *
+   * @throws {OrderError} `order-not-found`, whichever of them is wrong.
+   */
+  findOrder(lookup: OrderLookup): Promise<ManagedOrder>;
+  /**
+   * Cancels an order for its guest and queues the email saying so. Its
+   * pickup time can then take another order.
+   *
+   * @throws {OrderError} `order-not-found`, or `order-closed` once it's
+   *   too late to cancel online.
+   */
+  cancelOrder(lookup: OrderLookup): Promise<ManagedOrder>;
 };
 
-/** Where a pickup order is. Guests place orders; staff move them on. */
+/**
+ * Where a pickup order is. Guests place orders, and can cancel them for a
+ * while; staff move them on.
+ */
 export type OrderStatus = "placed" | "ready" | "collected" | "cancelled";
 
 /** A pickup order on the staff's list for one day at one location. */
@@ -578,7 +610,10 @@ export type DayOrder = {
   items: OrderItem[];
   /**
    * Name of the staff member who moved it to its current status; `null`
-   * while it's only placed, or if their account has been removed.
+   * while it's only placed, if the guest cancelled it, or if their account
+   * has been removed.
    */
   movedBy: string | null;
+  /** Whether the guest cancelled it themselves. */
+  cancelledByGuest: boolean;
 };

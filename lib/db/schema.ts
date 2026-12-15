@@ -474,10 +474,11 @@ export const orderItems = pgTable(
 );
 
 /**
- * Each move staff made of an order (ready, collected or cancelled), who
- * made it and when, written in the same transaction as the move. An order
- * never goes back, so it reaches each status at most once (the primary
- * key). Guests place orders, so `placed` isn't a move: `orders.created_at`
+ * Each move of an order (ready, collected or cancelled), who made it and
+ * when, written in the same transaction as the move. Staff make them all,
+ * apart from a guest cancelling their own order. An order never goes back,
+ * so it reaches each status at most once (the primary key). Guests place
+ * orders, so `placed` isn't a move: `orders.created_at`
  * says when that was.
  */
 export const orderMoves = pgTable(
@@ -487,10 +488,12 @@ export const orderMoves = pgTable(
       .notNull()
       .references(() => orders.id, { onDelete: "cascade" }),
     status: orderStatus("status").notNull(),
-    /** Null once that member of staff's account has been removed. */
+    /** Null for a guest, or once that member of staff's account has been removed. */
     staffId: uuid("staff_id").references((): AnyPgColumn => staff.id, {
       onDelete: "set null",
     }),
+    /** Tells a guest's move from one whose staff account has gone. */
+    byGuest: boolean("by_guest").notNull().default(false),
     movedAt: timestamp("moved_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -498,6 +501,10 @@ export const orderMoves = pgTable(
   (table) => [
     primaryKey({ columns: [table.orderId, table.status] }),
     check("order_moves_not_placed", sql`${table.status} <> 'placed'`),
+    check(
+      "order_moves_by_guest",
+      sql`not ${table.byGuest} or (${table.status} = 'cancelled' and ${table.staffId} is null)`,
+    ),
   ],
 );
 
@@ -587,6 +594,8 @@ export type OrderEmailDetails = {
   date: string;
   time: string;
   items: Pick<OrderItem, "name" | "quantity">[];
+  /** On a cancelled order's email, when it was the guest who cancelled. */
+  cancelledBy?: "guest";
 };
 
 /**

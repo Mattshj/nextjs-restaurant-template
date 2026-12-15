@@ -415,6 +415,12 @@ describe("parseReference", () => {
   ])("rejects a reference that is %s", (_, input) => {
     expect(parseReference(input)).toBeNull();
   });
+
+  it("reads a pickup order's prefix only when asked to", () => {
+    expect(parseReference("pu-7k3q9p", "PU")).toBe("7K3Q9P");
+    expect(parseReference("PU-7K3Q9P")).toBeNull();
+    expect(parseReference("HW-7K3Q9P", "PU")).toBeNull();
+  });
 });
 
 describe("parseBookingLookup", () => {

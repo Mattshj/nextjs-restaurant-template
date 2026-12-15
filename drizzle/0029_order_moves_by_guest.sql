@@ -1,0 +1,2 @@
+ALTER TABLE "order_moves" ADD COLUMN "by_guest" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "order_moves" ADD CONSTRAINT "order_moves_by_guest" CHECK (not "order_moves"."by_guest" or ("order_moves"."status" = 'cancelled' and "order_moves"."staff_id" is null));

@@ -8,6 +8,7 @@ import {
   parseGuestDetails,
   parseIsoDate,
   parseLocationId,
+  parseReference,
   toIsoDate,
   validateGuestDetails,
 } from "@/lib/booking";
@@ -15,6 +16,7 @@ import { findMenuItem, menuItems, type MenuItem } from "@/lib/data/menu";
 import type {
   GuestDetails,
   OrderItem,
+  OrderLookup,
   OrderRequest,
   OrderStatus,
 } from "@/lib/types";
@@ -47,13 +49,23 @@ export const ORDER_DISHES_MAX = 30;
 export const ORDER_ATTEMPTS_PER_WINDOW = 10;
 export const ORDER_ATTEMPT_WINDOW_MINUTES = 60;
 
+/** Where guests find an order again, and cancel it. */
+export const MANAGE_ORDER_PATH = "/manage-order";
+
 /** Where staff see a day's pickup orders. */
 export const ORDERS_PATH = "/host/orders";
 
 export type OrderErrorCode =
-  "invalid-request" | "time-unavailable" | "too-many-attempts";
+  | "invalid-request"
+  | "time-unavailable"
+  | "too-many-attempts"
+  | "order-not-found"
+  | "order-closed";
 
-/** Thrown when an order can't be placed; the message is for the guest. */
+/**
+ * Thrown when an order can't be placed, found or cancelled; the message is
+ * for the guest.
+ */
 export class OrderError extends Error {
   override name = "OrderError";
   constructor(
@@ -74,6 +86,19 @@ export const PICKUP_TIME_UNAVAILABLE_MESSAGE =
   "That pickup time is no longer available. Please choose another.";
 export const TOO_MANY_ORDER_ATTEMPTS_MESSAGE =
   "Too many orders from your connection. Please wait an hour and try again.";
+// One message whichever part is wrong, as for bookings, so a reference
+// can't be confirmed by trying emails.
+export const ORDER_NOT_FOUND_MESSAGE =
+  "We couldn't find an order with that reference and email. Check both and try again.";
+
+/** Why a guest can't cancel an order online, by where it is. */
+export const ORDER_CLOSED_MESSAGES: Record<OrderStatus, string> = {
+  placed: `Your pickup time is less than ${PICKUP_NOTICE_MINUTES} minutes away, so this order can't be cancelled online. Please contact the restaurant.`,
+  ready:
+    "This order is ready to collect, so it can't be cancelled online. Please contact the restaurant.",
+  collected: "This order has been collected.",
+  cancelled: "This order has been cancelled.",
+};
 
 /** Dishes that can be ordered for pickup, in menu order. */
 export const pickupItems: readonly MenuItem[] = menuItems.filter(
@@ -158,6 +183,19 @@ export function givesEnoughNotice(
 }
 
 /**
+ * Whether a guest can still cancel an order online: staff haven't moved it
+ * on, and the kitchen still has the notice a new order would give it.
+ *
+ * @param local - the location's date and minutes since midnight now.
+ */
+export function canGuestCancel(
+  order: { status: OrderStatus; date: string; time: string },
+  local: { date: string; minutes: number },
+): boolean {
+  return order.status === "placed" && givesEnoughNotice(order, local);
+}
+
+/**
  * Validates the guest's details, in the form and again on the server: the
  * booking form's rules, plus the longest phone number an order keeps.
  */
@@ -197,6 +235,27 @@ export function parseOrderRequest(input: unknown): OrderRequest {
     items: parseOrderItems(fields.get("items")),
     guest: parseOrderGuest(fields.get("guest")),
   };
+}
+
+/**
+ * Turns untrusted input into an order lookup.
+ *
+ * @throws {OrderError} `invalid-request` if a field is missing or not text;
+ *   `order-not-found` if the reference can't be one, with the same message
+ *   as a lookup that finds nothing.
+ */
+export function parseOrderLookup(input: unknown): OrderLookup {
+  const fields = toRecord(input);
+  const reference = fields.get("reference");
+  const email = fields.get("email");
+  if (typeof reference !== "string" || typeof email !== "string") {
+    throw new OrderError("invalid-request", INVALID_ORDER_MESSAGE);
+  }
+  const parsed = parseReference(reference, "PU");
+  if (!parsed || !email.trim()) {
+    throw new OrderError("order-not-found", ORDER_NOT_FOUND_MESSAGE);
+  }
+  return { reference: parsed, email: email.trim() };
 }
 
 function parseOrderItems(input: unknown): OrderItem[] {
@@ -276,7 +335,7 @@ export const ORDER_MOVES: Record<OrderStatus, readonly OrderMove[]> = {
   cancelled: [],
 };
 
-/** A status staff move an order to; only a guest places one. */
+/** A status an order is moved to; only a guest places one. */
 export type OrderMove = Exclude<OrderStatus, "placed">;
 
 /** Narrows untrusted input (a form's hidden field) to a status, or `null`. */

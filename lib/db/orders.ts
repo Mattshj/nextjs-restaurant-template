@@ -4,14 +4,21 @@ import { getISODay } from "date-fns";
 import { generateReference, parseIsoDate, zonedNow } from "@/lib/booking";
 import {
   ORDERS_PER_PICKUP_TIME,
+  ORDER_CLOSED_MESSAGES,
+  ORDER_NOT_FOUND_MESSAGE,
   OrderError,
   PICKUP_TIME_UNAVAILABLE_MESSAGE,
+  canGuestCancel,
   givesEnoughNotice,
+  inMenuOrder,
   pickupDates,
   pickupTimesBetween,
 } from "@/lib/orders";
 import type {
   LocationId,
+  ManagedOrder,
+  OrderItem,
+  OrderLookup,
   OrderRequest,
   OrderService,
   PickupOptions,
@@ -21,7 +28,13 @@ import type {
 import type { Database } from "./client";
 import { UNIQUE_VIOLATION, violates } from "./errors";
 import { enqueueOrderEmail } from "./outbox";
-import { locations, orderItems, orders, serviceTimes } from "./schema";
+import {
+  locations,
+  orderItems,
+  orderMoves,
+  orders,
+  serviceTimes,
+} from "./schema";
 import { REFERENCE_ATTEMPTS, type Transaction } from "./seating";
 
 /**
@@ -57,7 +70,121 @@ export function createDatabaseOrderService(
         }
       }
     },
+
+    async findOrder(lookup) {
+      const { order } = await readGuestOrder(db, lookup, now());
+      return order;
+    },
+
+    cancelOrder: (lookup) =>
+      db.transaction((tx) => cancelForGuest(tx, lookup, now())),
   };
+}
+
+/**
+ * A guest's order, if reference and email both match.
+ *
+ * @param options.lock - hold the order's row until the transaction ends, so
+ *   staff can't move it meanwhile; a move already under way is waited for,
+ *   and what it left is read.
+ * @throws {OrderError} `order-not-found`.
+ */
+async function readGuestOrder(
+  db: Database | Transaction,
+  lookup: OrderLookup,
+  current: Date,
+  { lock = false }: { lock?: boolean } = {},
+): Promise<{ id: string; email: string; order: ManagedOrder }> {
+  const query = db
+    .select({
+      id: orders.id,
+      reference: orders.reference,
+      status: orders.status,
+      locationId: orders.locationId,
+      date: orders.pickupDate,
+      time: orders.pickupTime,
+      guestName: orders.guestName,
+      guestEmail: orders.guestEmail,
+      timezone: locations.timezone,
+    })
+    .from(orders)
+    .innerJoin(locations, eq(locations.id, orders.locationId))
+    .where(
+      and(
+        eq(orders.reference, lookup.reference),
+        sql`lower(${orders.guestEmail}) = lower(${lookup.email})`,
+      ),
+    );
+  const [row] = await (lock ? query.for("update", { of: orders }) : query);
+  if (!row) throw new OrderError("order-not-found", ORDER_NOT_FOUND_MESSAGE);
+
+  const { id, guestEmail, timezone, ...rest } = row;
+  const time = row.time.slice(0, 5);
+  return {
+    id,
+    email: guestEmail,
+    order: {
+      ...rest,
+      locationId: row.locationId as LocationId,
+      time,
+      items: await readOrderItems(db, id),
+      canCancel: canGuestCancel({ ...row, time }, zonedNow(current, timezone)),
+    },
+  };
+}
+
+/** Cancels an order, records that its guest did, and queues the email. */
+async function cancelForGuest(
+  tx: Transaction,
+  lookup: OrderLookup,
+  current: Date,
+): Promise<ManagedOrder> {
+  const { id, email, order } = await readGuestOrder(tx, lookup, current, {
+    lock: true,
+  });
+  if (!order.canCancel) {
+    throw new OrderError("order-closed", ORDER_CLOSED_MESSAGES[order.status]);
+  }
+
+  await tx.update(orders).set({ status: "cancelled" }).where(eq(orders.id, id));
+  await tx.insert(orderMoves).values({
+    orderId: id,
+    status: "cancelled",
+    byGuest: true,
+    movedAt: current,
+  });
+  const { reference, guestName, locationId, date, time, items } = order;
+  await enqueueOrderEmail(tx, {
+    kind: "order_cancelled",
+    orderId: id,
+    recipient: email,
+    details: {
+      reference,
+      guestName,
+      locationId,
+      date,
+      time,
+      items: items.map(({ name, quantity }) => ({ name, quantity })),
+      cancelledBy: "guest",
+    },
+  });
+  return { ...order, status: "cancelled", canCancel: false };
+}
+
+/** An order's dishes, in menu order. */
+export async function readOrderItems(
+  db: Database | Transaction,
+  orderId: string,
+): Promise<OrderItem[]> {
+  const items = await db
+    .select({
+      id: orderItems.menuItemId,
+      name: orderItems.name,
+      quantity: orderItems.quantity,
+    })
+    .from(orderItems)
+    .where(eq(orderItems.orderId, orderId));
+  return inMenuOrder(items);
 }
 
 /** Writes an order, its dishes and its confirmation email, if there's room. */

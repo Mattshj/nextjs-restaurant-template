@@ -5,7 +5,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createMemoryMailer } from "@/lib/email/mailer";
 import { HostActionError } from "@/lib/host/rules";
-import { ORDER_CHANGED_MESSAGE, ORDER_NOT_TODAY_MESSAGE } from "@/lib/orders";
+import {
+  ORDER_CHANGED_MESSAGE,
+  ORDER_CLOSED_MESSAGES,
+  ORDER_NOT_TODAY_MESSAGE,
+  OrderError,
+} from "@/lib/orders";
 import type { OrderStatus } from "@/lib/types";
 import { connectTestDb, truncateAll } from "@/tests/integration/db";
 
@@ -92,6 +97,7 @@ describe("listDayOrders", () => {
       guestPhone: "416 555 0199",
       notes: "",
       movedBy: null,
+      cancelledByGuest: false,
       items: [
         { id: "hearth-bread", name: "Hearth bread", quantity: 2 },
         { id: "honey-tart", name: "Burnt honey tart", quantity: 1 },
@@ -126,8 +132,20 @@ describe("moveOrder", () => {
     expect(
       await db.select().from(orderMoves).orderBy(asc(orderMoves.status)),
     ).toEqual([
-      { orderId: id, status: "ready", staffId: sam, movedAt: NOW },
-      { orderId: id, status: "collected", staffId: jo, movedAt: NOW },
+      {
+        orderId: id,
+        status: "ready",
+        staffId: sam,
+        byGuest: false,
+        movedAt: NOW,
+      },
+      {
+        orderId: id,
+        status: "collected",
+        staffId: jo,
+        byGuest: false,
+        movedAt: NOW,
+      },
     ]);
   });
 
@@ -142,6 +160,8 @@ describe("moveOrder", () => {
     const mailer = createMemoryMailer();
     await sendDueEmails(db, mailer, {
       siteUrl: new URL("https://hearthwick.example"),
+      // Queued a moment ago, by PostgreSQL's finer clock: certainly due now.
+      now: () => new Date(Date.now() + 1000),
     });
     expect(mailer.sent.map((email) => email.subject).sort()).toEqual([
       "Order cancelled: Hearthwick Downtown, Friday 18 December 2026, 6:15 pm",
@@ -193,12 +213,45 @@ describe("moveOrder", () => {
     expect(await db.$count(orderMoves)).toBe(1);
   });
 
+  it("shows an order its guest cancelled, and leaves it there", async () => {
+    const id = await place(FRIDAY);
+    const [{ reference }] = await db.select().from(orders);
+
+    await service.cancelOrder({ reference, email: "alex@example.com" });
+
+    expect(await list(FRIDAY)).toMatchObject([
+      { status: "cancelled", movedBy: null, cancelledByGuest: true },
+    ]);
+    // A host whose list is out of date.
+    await expect(move(id, "placed", "cancelled")).rejects.toThrow(changed);
+  });
+
+  it("lets either the guest or a host win when both act at once", async () => {
+    const id = await place(TODAY, "19:00");
+    const [{ reference }] = await db.select().from(orders);
+
+    const results = await Promise.allSettled([
+      service.cancelOrder({ reference, email: "alex@example.com" }),
+      move(id, "placed", "ready"),
+    ]);
+
+    const lost = results.filter((result) => result.status === "rejected");
+    expect(lost).toHaveLength(1);
+    expect([
+      new OrderError("order-closed", ORDER_CLOSED_MESSAGES.ready),
+      changed,
+    ]).toContainEqual(lost[0].reason);
+    expect(await db.$count(orderMoves)).toBe(1);
+  });
+
   it("keeps the move when the staff member's account is removed", async () => {
     const id = await place();
     await move(id, "placed", "ready");
 
     await db.delete(staff).where(eq(staff.id, sam));
 
-    expect(await list()).toMatchObject([{ status: "ready", movedBy: null }]);
+    expect(await list()).toMatchObject([
+      { status: "ready", movedBy: null, cancelledByGuest: false },
+    ]);
   });
 });

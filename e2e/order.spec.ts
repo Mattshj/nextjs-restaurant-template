@@ -1,7 +1,7 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import postgres from "postgres";
 
-import { BASKET_EMPTY_MESSAGE } from "@/lib/orders";
+import { BASKET_EMPTY_MESSAGE, ORDER_NOT_FOUND_MESSAGE } from "@/lib/orders";
 
 import { asOwnClient } from "./helpers";
 
@@ -154,6 +154,63 @@ test.describe("ordering for pickup", () => {
     // The basket is used up, on this visit and the next.
     await page.reload();
     await expect(basketOn(page).getByText("Nothing here yet.")).toBeVisible();
+  });
+
+  test("a guest finds their order from its confirmation, and cancels it", async ({
+    page,
+  }, testInfo) => {
+    needsDatabase();
+    const email = emailFor(testInfo);
+    await page.goto("/order");
+    await page.getByRole("radio", { name: "Downtown" }).click();
+    await page.getByRole("button", { name: "Add Hearth bread" }).click();
+    const form = page.getByRole("form", { name: "Pickup details" });
+    // The last day offered, so it's never too late to cancel.
+    await form.getByRole("combobox", { name: "Day" }).click();
+    await page.getByRole("option").last().click();
+    await form.getByRole("combobox", { name: "Time" }).click();
+    await page.getByRole("option").last().click();
+    await form.getByLabel("Name").fill("Robin Order");
+    await form.getByLabel("Email").fill(email);
+    await form.getByLabel("Phone").fill("416 555 0123");
+    await form.getByRole("button", { name: "Place order" }).click();
+
+    const main = page.getByRole("main");
+    const reference = await main.getByText(/^PU-[A-Z0-9]{6}$/).innerText();
+    await main.getByRole("link", { name: "Manage this order" }).click();
+    await expect(page).toHaveURL(/\/manage-order\?reference=[A-Z0-9]{6}$/);
+    await expect(main.getByLabel("Order reference")).toHaveValue(
+      reference.slice(3),
+    );
+
+    await main.getByLabel("Email").fill("someone.else@example.com");
+    await main.getByRole("button", { name: "Find order" }).click();
+    await expect(main.getByRole("alert")).toHaveText(ORDER_NOT_FOUND_MESSAGE);
+
+    await main.getByLabel("Email").fill(email.toUpperCase());
+    await main.getByRole("button", { name: "Find order" }).click();
+    await expect(
+      main.getByRole("heading", { name: `Order ${reference}` }),
+    ).toBeFocused();
+    await expect(main.getByText("1 × Hearth bread")).toBeVisible();
+
+    await main.getByRole("button", { name: "Cancel order" }).click();
+    await main.getByRole("button", { name: "Yes, cancel order" }).click();
+    await expect(
+      main.getByText("Your order has been cancelled."),
+    ).toBeVisible();
+    await expect(main.getByRole("link", { name: "Order again" })).toBeVisible();
+
+    const [row] = await withDatabase(
+      (sql) => sql`
+        select status,
+          (select bool_and(by_guest) from order_moves
+            where order_id = orders.id) as by_guest,
+          (select count(*)::int from email_outbox
+            where order_id = orders.id and kind = 'order_cancelled') as emails
+        from orders where guest_email = ${email}`,
+    );
+    expect(row).toEqual({ status: "cancelled", by_guest: true, emails: 1 });
   });
 
   test("fits the viewport without horizontal scrolling", async ({ page }) => {
