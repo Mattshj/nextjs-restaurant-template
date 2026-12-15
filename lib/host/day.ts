@@ -31,9 +31,16 @@ export function parseDayParams(params: DayParams): {
   };
 }
 
-/** Link to the dashboard for a location and date. */
-export function dayHref(locationId: LocationId, date: string): string {
-  return `/host?${new URLSearchParams({ location: locationId, date })}`;
+/**
+ * Link to a staff page for a location and date: the dashboard, unless
+ * `path` says otherwise.
+ */
+export function dayHref(
+  locationId: LocationId,
+  date: string,
+  path = "/host",
+): string {
+  return `${path}?${new URLSearchParams({ location: locationId, date })}`;
 }
 
 /** The date `days` days after `date` (before, if negative), as `YYYY-MM-DD`. */

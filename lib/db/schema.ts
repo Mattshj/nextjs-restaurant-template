@@ -21,7 +21,12 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-import type { BookingEventKind, BookingSlot } from "@/lib/types";
+import type {
+  BookingEventKind,
+  BookingSlot,
+  OrderItem,
+  OrderStatus,
+} from "@/lib/types";
 
 /**
  * Database schema for the booking engine. Migrations in `drizzle/` are
@@ -369,6 +374,132 @@ export const guestProfileTags = pgTable(
   (table) => [primaryKey({ columns: [table.profileId, table.tag] })],
 );
 
+/** Where a pickup order is, from placed to collected, or cancelled. */
+export const orderStatuses = [
+  "placed",
+  "ready",
+  "collected",
+  "cancelled",
+] as const satisfies readonly OrderStatus[];
+export const orderStatus = pgEnum("order_status", orderStatuses);
+
+/**
+ * Food ordered for pickup (lib/db/orders.ts). No prices: they are still
+ * placeholders on the menu, and the guest pays on collection. At most
+ * `ORDERS_PER_PICKUP_TIME` (lib/orders.ts) orders that aren't cancelled
+ * share a location and pickup time: a check can't count other rows, so
+ * `placeOrder` counts them under an advisory lock.
+ */
+export const orders = pgTable(
+  "orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    locationId: text("location_id")
+      .notNull()
+      .references(() => locations.id),
+    /** Short code the guest quotes, e.g. "7K3Q9P" (shown as PU-7K3Q9P). */
+    reference: text("reference").notNull(),
+    // The location's wall-clock day and time, like a booking's.
+    pickupDate: date("pickup_date").notNull(),
+    pickupTime: time("pickup_time").notNull(),
+    status: orderStatus("status").notNull().default("placed"),
+    guestName: text("guest_name").notNull(),
+    guestEmail: text("guest_email").notNull(),
+    guestPhone: text("guest_phone").notNull(),
+    /** Special requests, e.g. an allergy. Null for none. */
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("orders_reference_unique").on(table.reference),
+    // Serves a day's orders by pickup time, and counting those at one time.
+    index("orders_location_pickup_idx").on(
+      table.locationId,
+      table.pickupDate,
+      table.pickupTime,
+    ),
+    check(
+      "orders_guest_name_length",
+      sql`char_length(${table.guestName}) <= 100 and ${table.guestName} ~ '[^[:space:]]'`,
+    ),
+    check(
+      "orders_guest_email_length",
+      sql`char_length(${table.guestEmail}) <= 254 and ${table.guestEmail} ~ '[^[:space:]]'`,
+    ),
+    check(
+      "orders_guest_phone_length",
+      sql`char_length(${table.guestPhone}) <= 30 and ${table.guestPhone} ~ '[^[:space:]]'`,
+    ),
+    check(
+      "orders_notes_length",
+      sql`${table.notes} is null or (char_length(${table.notes}) <= 500 and ${table.notes} ~ '[^[:space:]]')`,
+    ),
+  ],
+);
+
+/**
+ * The dishes in an order, one row per dish. The name is kept as ordered,
+ * beside the menu's id (lib/data/menu.ts), so renaming a dish or taking it
+ * off the menu never changes what a guest asked for.
+ */
+export const orderItems = pgTable(
+  "order_items",
+  {
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    menuItemId: text("menu_item_id").notNull(),
+    name: text("name").notNull(),
+    quantity: smallint("quantity").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.orderId, table.menuItemId] }),
+    check(
+      "order_items_menu_item_id_length",
+      sql`char_length(${table.menuItemId}) <= 100 and ${table.menuItemId} ~ '[^[:space:]]'`,
+    ),
+    check(
+      "order_items_name_length",
+      sql`char_length(${table.name}) <= 100 and ${table.name} ~ '[^[:space:]]'`,
+    ),
+    // DISH_QUANTITY_MAX (lib/orders.ts).
+    check(
+      "order_items_quantity_range",
+      sql`${table.quantity} between 1 and 10`,
+    ),
+  ],
+);
+
+/**
+ * Each move staff made of an order (ready, collected or cancelled), who
+ * made it and when, written in the same transaction as the move. An order
+ * never goes back, so it reaches each status at most once (the primary
+ * key). Guests place orders, so `placed` isn't a move: `orders.created_at`
+ * says when that was.
+ */
+export const orderMoves = pgTable(
+  "order_moves",
+  {
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    status: orderStatus("status").notNull(),
+    /** Null once that member of staff's account has been removed. */
+    staffId: uuid("staff_id").references((): AnyPgColumn => staff.id, {
+      onDelete: "set null",
+    }),
+    movedAt: timestamp("moved_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.orderId, table.status] }),
+    check("order_moves_not_placed", sql`${table.status} <> 'placed'`),
+  ],
+);
+
 /** Emails about a booking; each row of these kinds names its booking. */
 export const bookingEmailKinds = [
   "booking_confirmed",
@@ -384,18 +515,26 @@ export const accountEmailKinds = [
   "password_reset",
 ] as const;
 
+/** Emails about a pickup order; each row of these kinds names its order. */
+export const orderEmailKinds = ["order_confirmed", "order_cancelled"] as const;
+
 export type BookingEmailKind = (typeof bookingEmailKinds)[number];
 export type AccountEmailKind = (typeof accountEmailKinds)[number];
-export type EmailKind = BookingEmailKind | AccountEmailKind;
+export type OrderEmailKind = (typeof orderEmailKinds)[number];
+export type EmailKind = BookingEmailKind | AccountEmailKind | OrderEmailKind;
 
 /**
  * Which email an outbox row is. Each new kind gets a new type rather than
  * `ALTER TYPE … ADD VALUE`, which PostgreSQL can't use in the transaction
- * that adds it (the reminder index below uses `booking_reminder`).
+ * that adds it (the reminder index below uses `booking_reminder`). The
+ * column can only change type once the checks and indexes that compare it
+ * are gone, so migration 0023 drops them, 0024 moves the column and puts
+ * them back, and 0025 drops the old type.
  */
-export const outboxEmailKind = pgEnum("outbox_email_kind", [
+export const queuedEmailKind = pgEnum("queued_email_kind", [
   ...bookingEmailKinds,
   ...accountEmailKinds,
+  ...orderEmailKinds,
 ]);
 /** Where an email is in the outbox: waiting, sent, or given up on. */
 export const emailStatus = pgEnum("email_status", [
@@ -430,6 +569,18 @@ export type AccountEmailDetails = {
   url: string | null;
 };
 
+/** The order an email describes, as it was when the email was queued. */
+export type OrderEmailDetails = {
+  /** Without the `PU-` prefix. */
+  reference: string;
+  guestName: string;
+  locationId: string;
+  /** `YYYY-MM-DD` and `HH:mm`. */
+  date: string;
+  time: string;
+  items: Pick<OrderItem, "name" | "quantity">[];
+};
+
 /** An email's kind with the details it is written from. */
 export type BookingEmail = {
   kind: BookingEmailKind;
@@ -440,31 +591,43 @@ export type AccountEmail = {
   details: AccountEmailDetails;
 };
 
+export type OrderEmail = {
+  kind: OrderEmailKind;
+  details: OrderEmailDetails;
+};
+
 /** An outbox row's kind, booking and details, which go together. */
 export type OutboxEmailContent =
-  (BookingEmail & { bookingId: string }) | (AccountEmail & { bookingId: null });
+  | (BookingEmail & { bookingId: string })
+  | (AccountEmail & { bookingId: null })
+  | (OrderEmail & { bookingId: null; orderId: string });
 
 /**
  * Transactional outbox for guest emails (lib/db/outbox.ts). A booking
  * email is written in the same transaction as the booking change it
  * reports, so a change is never made without its email queued, nor an
  * email queued for a change that rolled back. Account emails (verifying
- * an email, password resets) have no booking. The background worker
+ * an email, password resets) have no booking, and a pickup order's emails
+ * name their order instead. The background worker
  * sends due rows; see docs/architecture/c4.md.
  */
 export const emailOutbox = pgTable(
   "email_outbox",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    kind: outboxEmailKind("kind").notNull(),
+    kind: queuedEmailKind("kind").notNull(),
     /** Set for booking emails only (`email_outbox_booking_kind`). */
     bookingId: uuid("booking_id").references(() => bookings.id, {
+      onDelete: "cascade",
+    }),
+    /** Set for order emails only (`email_outbox_order_kind`). */
+    orderId: uuid("order_id").references(() => orders.id, {
       onDelete: "cascade",
     }),
     /** The guest's address when the email was queued. */
     recipient: text("recipient").notNull(),
     details: jsonb("details")
-      .$type<BookingEmailDetails | AccountEmailDetails>()
+      .$type<BookingEmailDetails | AccountEmailDetails | OrderEmailDetails>()
       .notNull(),
     status: emailStatus("status").notNull().default("pending"),
     /** Send attempts so far, counted when a worker claims the row. */
@@ -491,6 +654,7 @@ export const emailOutbox = pgTable(
       .on(table.nextAttemptAt)
       .where(sql`${table.status} = 'pending'`),
     index("email_outbox_booking_idx").on(table.bookingId),
+    index("email_outbox_order_idx").on(table.orderId),
     // One reminder per booking and time: concurrent workers can't queue
     // two, and a booking moved to a new time can be reminded again.
     uniqueIndex("email_outbox_reminder_once")
@@ -512,6 +676,13 @@ export const emailOutbox = pgTable(
       sql`(${table.kind} in (${sql.raw(
         bookingEmailKinds.map((kind) => `'${kind}'`).join(", "),
       )})) = (${table.bookingId} is not null)`,
+    ),
+    // Order emails name their order; the others have none.
+    check(
+      "email_outbox_order_kind",
+      sql`(${table.kind} in (${sql.raw(
+        orderEmailKinds.map((kind) => `'${kind}'`).join(", "),
+      )})) = (${table.orderId} is not null)`,
     ),
   ],
 );

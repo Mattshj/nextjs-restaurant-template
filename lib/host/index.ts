@@ -10,7 +10,14 @@ import {
   type SeatedWalkIn,
 } from "@/lib/db/host";
 import { getLocationInsights, type LocationInsights } from "@/lib/db/insights";
-import type { DayBooking, LocationId } from "@/lib/types";
+import { listDayOrders, moveOrder } from "@/lib/db/order-list";
+import type { OrderMove } from "@/lib/orders";
+import type {
+  DayBooking,
+  DayOrder,
+  LocationId,
+  OrderStatus,
+} from "@/lib/types";
 
 import { parseDayParams, type DayParams } from "./day";
 import {
@@ -31,6 +38,16 @@ export type DaySheet = {
   /** The time at the location when the sheet was read, `HH:mm`. */
   now: string;
   bookings: DayBooking[];
+};
+
+/** One location's pickup orders for one day, as the orders page shows them. */
+export type DayOrders = {
+  locationId: LocationId;
+  /** The day shown, `YYYY-MM-DD`. */
+  date: string;
+  /** Today at the location, in its timezone. */
+  today: string;
+  orders: DayOrder[];
 };
 
 /** A location's numbers for a range, as the insights page shows them. */
@@ -88,6 +105,35 @@ export async function seatWalkIn(input: {
 }): Promise<SeatedWalkIn> {
   const member = await requireStaff();
   return addWalkIn(getDb(), { ...input, staffId: member.id });
+}
+
+/** The pickup orders for the orders page's URL parameters. */
+export async function getDayOrders(params: DayParams): Promise<DayOrders> {
+  await requireStaff();
+  const { locationId, date } = parseDayParams(params);
+  const db = getDb();
+  const { date: today } = await localClock(db, locationId);
+  const day = date ?? today;
+  return {
+    locationId,
+    date: day,
+    today,
+    orders: await listDayOrders(db, { locationId, date: day }),
+  };
+}
+
+/**
+ * Moves a pickup order on, recording who did it.
+ *
+ * @throws {HostActionError} if it can't be done (see `moveOrder`).
+ */
+export async function setOrderStatus(input: {
+  orderId: string;
+  from: OrderStatus;
+  to: OrderMove;
+}): Promise<void> {
+  const member = await requireStaff();
+  await moveOrder(getDb(), { ...input, staffId: member.id });
 }
 
 /**

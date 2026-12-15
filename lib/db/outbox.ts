@@ -10,13 +10,19 @@ import {
 } from "drizzle-orm";
 
 import type { Mailer } from "@/lib/email/mailer";
-import { isBookingEmail, renderEmail } from "@/lib/email/render";
+import {
+  isBookingEmail,
+  isOrderEmail,
+  renderEmail,
+  type QueuedEmail,
+} from "@/lib/email/render";
 
 import type { Database } from "./client";
 import {
   emailOutbox,
   type AccountEmail,
   type BookingEmail,
+  type OrderEmail,
   type OutboxEmail,
 } from "./schema";
 import type { Transaction } from "./seating";
@@ -73,11 +79,22 @@ export async function enqueueAccountEmail(
 }
 
 /**
+ * Queues an email about a pickup order. Call it inside the transaction that
+ * places or cancels the order, so the two commit or roll back together.
+ */
+export async function enqueueOrderEmail(
+  tx: Transaction | Database,
+  email: OrderEmail & { orderId: string; recipient: string },
+): Promise<void> {
+  await tx.insert(emailOutbox).values(email);
+}
+
+/**
  * What to change in a row's details once its email is sent or given up on:
  * an account email's link holds a live token, so it goes.
  */
-function withoutLink(email: BookingEmail | AccountEmail) {
-  return isBookingEmail(email)
+function withoutLink(email: QueuedEmail) {
+  return isBookingEmail(email) || isOrderEmail(email)
     ? {}
     : { details: { ...email.details, url: null } };
 }

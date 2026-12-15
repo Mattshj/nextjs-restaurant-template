@@ -459,3 +459,86 @@ export type ManageBookingService = BookingChangeService &
  */
 export type AccountBookingService = BookingChangeService &
   Pick<BookingService, "getBookingTimeline">;
+
+/** A dish in a pickup order. */
+export type OrderItem = {
+  /** Its id on the menu (lib/data/menu.ts). */
+  id: string;
+  /** Its name when it was ordered. */
+  name: string;
+  quantity: number;
+};
+
+/** A day with pickup times left at a location. */
+export type PickupDay = {
+  /** `YYYY-MM-DD`, at the location. */
+  date: string;
+  /** `HH:mm`, earliest first; never empty. */
+  times: string[];
+};
+
+/** When a location can still take pickup orders. */
+export type PickupOptions = {
+  /** Today at the location, `YYYY-MM-DD`. */
+  today: string;
+  /** Soonest first; days that are closed or full are left out. */
+  days: PickupDay[];
+};
+
+/** A pickup order, checked and ready to place. */
+export type OrderRequest = {
+  locationId: LocationId;
+  /** `YYYY-MM-DD` and `HH:mm`, at the location. */
+  date: string;
+  time: string;
+  /** In menu order, named from the menu, never by the browser. */
+  items: OrderItem[];
+  guest: GuestDetails;
+};
+
+/** An order the guest has placed, for their confirmation. */
+export type PlacedOrder = Pick<
+  OrderRequest,
+  "locationId" | "date" | "time" | "items"
+> & {
+  /** Without the `PU-` prefix. */
+  reference: string;
+  guestName: string;
+  guestEmail: string;
+};
+
+/** Pickup orders, as the order page's Server Actions use them. */
+export type OrderService = {
+  /** The days and times left at a location, over the pickup window. */
+  getPickupOptions(locationId: LocationId): Promise<PickupOptions>;
+  /**
+   * Places an order and queues its confirmation email.
+   *
+   * @throws {OrderError} `time-unavailable` if the pickup time is full, too
+   *   soon, or not one the location offers.
+   */
+  placeOrder(request: OrderRequest): Promise<PlacedOrder>;
+};
+
+/** Where a pickup order is. Guests place orders; staff move them on. */
+export type OrderStatus = "placed" | "ready" | "collected" | "cancelled";
+
+/** A pickup order on the staff's list for one day at one location. */
+export type DayOrder = {
+  id: string;
+  /** Without the `PU-` prefix. */
+  reference: string;
+  status: OrderStatus;
+  /** `HH:mm`. */
+  time: string;
+  guestName: string;
+  guestPhone: string;
+  /** Special requests; empty for none. */
+  notes: string;
+  items: OrderItem[];
+  /**
+   * Name of the staff member who moved it to its current status; `null`
+   * while it's only placed, or if their account has been removed.
+   */
+  movedBy: string | null;
+};

@@ -23,7 +23,9 @@ const buttonVariants = cva(
       },
       size: {
         sm: "h-9 px-4 text-sm",
-        default: "h-11 px-5.5 text-ui",
+        // `text-ui`, written out: `cn` takes the token's name for a colour
+        // and would drop the variant's text colour in its favour.
+        default: "h-11 px-5.5 text-(length:--text-ui)/(--text-ui--line-height)",
         lg: "h-13 px-7 text-base",
         icon: "size-11",
         "icon-sm": "size-9",
