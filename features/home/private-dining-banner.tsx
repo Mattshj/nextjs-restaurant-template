@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
+import { PRIVATE_DINING_PATH } from "@/lib/enquiries/rules";
 
 /** Tangerine banner promoting private dining and events enquiries. */
 export function PrivateDiningBanner() {
@@ -24,7 +25,7 @@ export function PrivateDiningBanner() {
           </p>
         </div>
         <Button asChild size="lg" variant="secondary">
-          <Link href="/private-dining">Start an enquiry</Link>
+          <Link href={PRIVATE_DINING_PATH}>Start an enquiry</Link>
         </Button>
       </div>
     </section>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { InfoPage, infoMetadata, LinkCards } from "@/features/info/info-page";
 import { bookingHref, siteName } from "@/lib/data/site";
+import { PRIVATE_DINING_PATH } from "@/lib/enquiries/rules";
 
 export const metadata = infoMetadata({
   title: "Gift cards",
@@ -49,7 +50,7 @@ export default function GiftCardsPage() {
             {
               title: "Make it a party",
               text: "For a birthday or a larger group, tell us the date, the group size and your budget.",
-              link: { label: "Private dining", href: "/#private-dining" },
+              link: { label: "Private dining", href: PRIVATE_DINING_PATH },
             },
             {
               title: "Pick their favourites",
