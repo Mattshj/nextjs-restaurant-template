@@ -1,4 +1,5 @@
 import { SectionHeader } from "@/components/section-header";
+import { PRIVATE_DINING_PATH } from "@/lib/enquiries/rules";
 
 import { UrlBookingForm } from "./url-booking-form";
 
@@ -23,7 +24,7 @@ export function BookingPanel() {
           size="panel"
           action={{
             label: "Larger group? Plan an event",
-            href: "/#private-dining",
+            href: PRIVATE_DINING_PATH,
           }}
         />
         <UrlBookingForm />

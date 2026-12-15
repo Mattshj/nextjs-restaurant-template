@@ -11,8 +11,7 @@ import {
 
 import type { Mailer } from "@/lib/email/mailer";
 import {
-  isBookingEmail,
-  isOrderEmail,
+  isAccountEmail,
   renderEmail,
   type QueuedEmail,
 } from "@/lib/email/render";
@@ -22,6 +21,7 @@ import {
   emailOutbox,
   type AccountEmail,
   type BookingEmail,
+  type EnquiryEmail,
   type OrderEmail,
   type OutboxEmail,
 } from "./schema";
@@ -29,8 +29,8 @@ import type { Transaction } from "./seating";
 
 /*
  * The email outbox: booking changes queue emails here, in their own
- * transaction, as does the account flow, and the background worker
- * (scripts/worker.mts) sends them.
+ * transaction, as do the account flow and private dining enquiries, and
+ * the background worker (scripts/worker.mts) sends them.
  * Delivery is at least once: a worker can die after the provider accepted
  * an email but before it was marked sent, and the row is then sent again.
  * Each send carries the row's id as an idempotency key, so a provider
@@ -90,13 +90,24 @@ export async function enqueueOrderEmail(
 }
 
 /**
+ * Queues the email acknowledging a private dining enquiry. Call it inside
+ * the transaction that saves the enquiry.
+ */
+export async function enqueueEnquiryEmail(
+  tx: Transaction | Database,
+  email: EnquiryEmail & { recipient: string },
+): Promise<void> {
+  await tx.insert(emailOutbox).values(email);
+}
+
+/**
  * What to change in a row's details once its email is sent or given up on:
  * an account email's link holds a live token, so it goes.
  */
 function withoutLink(email: QueuedEmail) {
-  return isBookingEmail(email) || isOrderEmail(email)
-    ? {}
-    : { details: { ...email.details, url: null } };
+  return isAccountEmail(email)
+    ? { details: { ...email.details, url: null } }
+    : {};
 }
 
 /** What one pass of {@link sendDueEmails} did. */

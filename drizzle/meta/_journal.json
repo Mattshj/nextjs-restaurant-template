@@ -183,6 +183,27 @@
       "when": 1797360752485,
       "tag": "0025_drop_outbox_email_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797363250850,
+      "tag": "0026_release_queued_email_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797363252538,
+      "tag": "0027_private_dining_enquiries",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797363254035,
+      "tag": "0028_drop_queued_email_kind",
+      "breakpoints": true
     }
   ]
 }

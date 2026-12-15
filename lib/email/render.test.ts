@@ -3,10 +3,16 @@ import { describe, expect, it } from "vitest";
 import {
   accountEmailKinds,
   bookingEmailKinds,
+  enquiryEmailKinds,
   orderEmailKinds,
 } from "@/lib/db/schema";
 
-import { isBookingEmail, isOrderEmail, renderEmail } from "./render";
+import {
+  isAccountEmail,
+  isBookingEmail,
+  isOrderEmail,
+  renderEmail,
+} from "./render";
 
 const siteUrl = new URL("https://hearthwick.example");
 const bookingDetails = {
@@ -26,6 +32,12 @@ const orderDetails = {
   time: "18:15",
   items: [{ name: "Hearth bread", quantity: 2 }],
 };
+const enquiryDetails = {
+  name: "Alex Doe",
+  locationId: "old-town",
+  date: "2027-02-12",
+  partySize: 24,
+};
 
 describe("isBookingEmail", () => {
   it.each(bookingEmailKinds)("is true for %s", (kind) => {
@@ -34,6 +46,20 @@ describe("isBookingEmail", () => {
 
   it.each(accountEmailKinds)("is false for %s", (kind) => {
     expect(isBookingEmail({ kind, details: accountDetails })).toBe(false);
+  });
+
+  it.each(enquiryEmailKinds)("is false for %s", (kind) => {
+    expect(isBookingEmail({ kind, details: enquiryDetails })).toBe(false);
+  });
+});
+
+describe("isAccountEmail", () => {
+  it.each(accountEmailKinds)("is true for %s", (kind) => {
+    expect(isAccountEmail({ kind, details: accountDetails })).toBe(true);
+  });
+
+  it.each(enquiryEmailKinds)("is false for %s", (kind) => {
+    expect(isAccountEmail({ kind, details: enquiryDetails })).toBe(false);
   });
 });
 
@@ -78,5 +104,15 @@ describe("renderEmail", () => {
 
     expect(email.subject).toBe("You already have a Hearthwick account");
     expect(email.text).toContain("Hi Alex Doe,");
+  });
+
+  it("renders an enquiry email from its enquiry details", () => {
+    const email = renderEmail(
+      { kind: "enquiry_received", details: enquiryDetails },
+      siteUrl,
+    );
+
+    expect(email.subject).toMatch(/^We have your private dining enquiry: /);
+    expect(email.text).toContain("24 guests");
   });
 });

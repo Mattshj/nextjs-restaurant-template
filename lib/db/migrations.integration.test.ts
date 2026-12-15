@@ -152,3 +152,37 @@ describe("0024_pickup_orders", () => {
     expect(oldType).toHaveLength(0);
   });
 });
+
+describe("0027_private_dining_enquiries", () => {
+  it("keeps the emails already queued, and puts back the rules it lifts", async () => {
+    await migrateUpTo("0026_release_queued_email_kind");
+    const details = {
+      name: "Alex Doe",
+      url: "https://hearthwick.example/verify-email?token=verify-me",
+    };
+    await db.execute(sql`
+      insert into email_outbox (kind, recipient, details)
+      values ('account_verification', 'guest@example.com',
+              ${JSON.stringify(details)}::jsonb)
+    `);
+
+    await migrate(db, { migrationsFolder: MIGRATIONS });
+
+    expect(await db.select().from(emailOutbox)).toMatchObject([
+      { kind: "account_verification", status: "pending", details },
+    ]);
+    // 0026 dropped these so the column could change type.
+    const rules = await db.execute(sql`
+      select conname as name from pg_constraint
+      where conname in ('email_outbox_booking_kind', 'email_outbox_order_kind')
+      union all
+      select indexname from pg_indexes
+      where indexname = 'email_outbox_reminder_once'
+    `);
+    expect(rules).toHaveLength(3);
+    const oldType = await db.execute(
+      sql`select 1 from pg_type where typname = 'queued_email_kind'`,
+    );
+    expect(oldType).toHaveLength(0);
+  });
+});

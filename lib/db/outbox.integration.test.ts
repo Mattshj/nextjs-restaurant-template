@@ -291,6 +291,22 @@ describe("email_outbox constraints", () => {
     ).rejects.toSatisfy(breaksBookingKindCheck);
   });
 
+  it("refuses a booking on an enquiry email", async () => {
+    await expect(
+      db.insert(emailOutbox).values({
+        kind: "enquiry_received",
+        bookingId,
+        recipient: "guest@example.com",
+        details: {
+          name: "Alex Doe",
+          locationId: "old-town",
+          date: "2027-02-12",
+          partySize: 24,
+        },
+      }),
+    ).rejects.toSatisfy(breaksBookingKindCheck);
+  });
+
   it("refuses a booking on an account email", async () => {
     await expect(
       db.insert(emailOutbox).values({

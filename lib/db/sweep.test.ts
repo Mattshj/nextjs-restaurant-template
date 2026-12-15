@@ -12,6 +12,7 @@ import {
   MANAGE_ATTEMPT_WINDOW_MINUTES,
 } from "@/lib/booking";
 import { ORDER_ATTEMPT_WINDOW_MINUTES } from "@/lib/orders";
+import { ENQUIRY_WINDOW_MINUTES } from "@/lib/enquiries/rules";
 
 import { HOLD_KEEP_MINUTES, RATE_LIMIT_KEEP_HOURS } from "./sweep";
 
@@ -25,6 +26,7 @@ describe("sweep retention", () => {
       ACCOUNT_EMAIL_WINDOW_MINUTES,
       PASSWORD_RESET_WINDOW_MINUTES,
       ORDER_ATTEMPT_WINDOW_MINUTES,
+      ENQUIRY_WINDOW_MINUTES,
     ];
 
     expect(RATE_LIMIT_KEEP_HOURS * 60).toBeGreaterThan(Math.max(...windows));
