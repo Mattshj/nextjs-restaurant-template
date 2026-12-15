@@ -25,14 +25,11 @@ export function bookAgainHref({
   return `/?${params.toString()}#book`;
 }
 
-/**
- * Main navigation. Items with a homepage section link to it; the rest point
- * at routes that will be built in later issues.
- */
+/** Main navigation. Every link on the site is followed by e2e/links.spec.ts. */
 export const mainNav = [
   { label: "Menu", href: "/menu" },
   { label: "Locations", href: "/#locations" },
-  { label: "Private dining", href: "/#private-dining" },
+  { label: "Private dining", href: "/private-dining" },
   { label: "Order pickup", href: "/order" },
 ] as const satisfies readonly NavLink[];
 
