@@ -279,6 +279,19 @@ export const ORDER_MOVES: Record<OrderStatus, readonly OrderMove[]> = {
 /** A status staff move an order to; only a guest places one. */
 export type OrderMove = Exclude<OrderStatus, "placed">;
 
+/** Narrows untrusted input (a form's hidden field) to a status, or `null`. */
+export function parseOrderStatus(value: unknown): OrderStatus | null {
+  return typeof value === "string" && Object.hasOwn(ORDER_MOVES, value)
+    ? (value as OrderStatus)
+    : null;
+}
+
+/** {@link parseOrderStatus}, for a status staff can move an order to. */
+export function parseOrderMove(value: unknown): OrderMove | null {
+  const status = parseOrderStatus(value);
+  return status === "placed" ? null : status;
+}
+
 /** Shown to staff when an order can't be moved. */
 export const ORDER_CHANGED_MESSAGE =
   "That order has just changed. The list now shows the latest.";
