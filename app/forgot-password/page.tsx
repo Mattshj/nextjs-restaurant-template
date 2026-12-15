@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { PhotoLayout } from "@/components/photo-layout";
 import { ForgotPasswordForm } from "@/features/account/password-forms";
 import {
   GUEST_SIGN_IN_PATH,
@@ -24,7 +25,7 @@ const linkClass = "font-semibold text-foreground underline underline-offset-4";
 export default function ForgotPasswordPage() {
   return (
     <main id="main-content" className="flex-1">
-      <div className="page-container flex flex-col gap-8 py-12 md:gap-10 md:py-16">
+      <PhotoLayout room="riverside">
         <div className="flex max-w-2xl flex-col gap-4">
           <h1 className="font-heading text-4xl font-extrabold tracking-display md:text-5xl">
             Forgot your password?
@@ -42,7 +43,7 @@ export default function ForgotPasswordPage() {
         <div className="w-full max-w-xl rounded-banner surface-dark p-6 md:p-8">
           <ForgotPasswordForm />
         </div>
-      </div>
+      </PhotoLayout>
     </main>
   );
 }

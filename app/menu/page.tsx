@@ -46,9 +46,14 @@ export default function MenuPage() {
               dish lists its allergens, so you can filter out what doesn’t suit
               you.
             </p>
-            <Button asChild size="lg">
-              <Link href={bookingHref}>Book a table</Link>
-            </Button>
+            <div className="flex flex-wrap items-center gap-3.5">
+              <Button asChild size="lg">
+                <Link href={bookingHref}>Book a table</Link>
+              </Button>
+              <Button asChild size="lg" variant="secondary">
+                <Link href="/order">Order pickup</Link>
+              </Button>
+            </div>
           </div>
           <ul
             aria-hidden="true"

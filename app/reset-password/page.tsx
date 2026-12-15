@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { PhotoLayout } from "@/components/photo-layout";
 import { ResetPasswordForm } from "@/features/account/password-forms";
 import { FORGOT_PASSWORD_PATH } from "@/lib/accounts/rules";
 
@@ -25,14 +26,14 @@ export default function ResetPasswordPage({
 }: PageProps<"/reset-password">) {
   return (
     <main id="main-content" className="flex-1">
-      <div className="page-container flex flex-col gap-8 py-12 md:gap-10 md:py-16">
+      <PhotoLayout room="riverside">
         <h1 className="font-heading text-4xl font-extrabold tracking-display md:text-5xl">
           Choose a new password
         </h1>
         <Suspense fallback={null}>
           <Reset searchParams={searchParams} />
         </Suspense>
-      </div>
+      </PhotoLayout>
     </main>
   );
 }
