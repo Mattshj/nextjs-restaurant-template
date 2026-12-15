@@ -10,13 +10,11 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { featuredDishes } from "@/lib/data/dishes";
+import { menuItemLabels } from "@/lib/data/menu";
 
 import { dishPhotos } from "./photos";
 
-/**
- * "From the hearth": featured dishes. The section id is the target of the
- * "Menu" and "View the menu" links until a full menu page exists.
- */
+/** "From the hearth": featured dishes, with a link to the whole menu. */
 export function SignatureDishes() {
   return (
     <section
@@ -31,7 +29,7 @@ export function SignatureDishes() {
       />
       <ul className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
         {featuredDishes.map((dish) => (
-          <li key={dish.name}>
+          <li key={dish.id}>
             <DishCard dish={dish} />
           </li>
         ))}
@@ -41,7 +39,7 @@ export function SignatureDishes() {
 }
 
 function DishCard({ dish }: { dish: (typeof featuredDishes)[number] }) {
-  const photo = dishPhotos[dish.name];
+  const photo = dishPhotos[dish.id];
   return (
     <Card className="h-full">
       <div className="relative h-60 overflow-hidden rounded-inset bg-accent">
@@ -63,7 +61,7 @@ function DishCard({ dish }: { dish: (typeof featuredDishes)[number] }) {
       </CardHeader>
       <CardFooter className="mt-auto">
         <ul aria-label="Labels" className="flex flex-wrap gap-1.5">
-          {dish.labels.map((label) => (
+          {menuItemLabels(dish).map((label) => (
             <li key={label}>
               <Badge variant="subtle" size="sm">
                 {label}

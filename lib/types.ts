@@ -13,16 +13,6 @@ export type Location = {
   address: string;
 };
 
-/** A dish shown on the homepage. */
-export type Dish = {
-  name: string;
-  /** Display price. Stays a placeholder until real content is provided. */
-  price: string;
-  description: string;
-  /** Dietary and editorial labels, e.g. "Vegetarian" or "Chef's pick". */
-  labels: readonly string[];
-};
-
 /** A navigation link. */
 export type NavLink = {
   label: string;

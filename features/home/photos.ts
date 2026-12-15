@@ -7,7 +7,7 @@ import hero from "@/assets/photos/hero.jpg";
 import locationDowntown from "@/assets/photos/location-downtown.jpg";
 import locationOldTown from "@/assets/photos/location-old-town.jpg";
 import locationRiverside from "@/assets/photos/location-riverside.jpg";
-import type { featuredDishes } from "@/lib/data/dishes";
+import type { FeaturedDishId } from "@/lib/data/dishes";
 import type { LocationId } from "@/lib/types";
 
 /*
@@ -28,14 +28,11 @@ export const heroPhoto: Photo = {
   alt: "Sliced hanger steak and ember-roasted carrots on a dark platter, in front of a wood-fired hearth",
 };
 
-/** By dish name. The card's title and description say what's on the plate. */
-export const dishPhotos: Record<
-  (typeof featuredDishes)[number]["name"],
-  Photo
-> = {
-  "Ember-roasted carrots": { src: dishCarrots, alt: "" },
-  "Half chicken, fire-roasted": { src: dishChicken, alt: "" },
-  "Hanger steak": { src: dishSteak, alt: "" },
+/** By dish id. The card's title and description say what's on the plate. */
+export const dishPhotos: Record<FeaturedDishId, Photo> = {
+  "ember-carrots": { src: dishCarrots, alt: "" },
+  "half-chicken": { src: dishChicken, alt: "" },
+  "hanger-steak": { src: dishSteak, alt: "" },
 };
 
 export const locationPhotos: Record<LocationId, Photo> = {
