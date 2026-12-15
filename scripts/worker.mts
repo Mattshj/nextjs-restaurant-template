@@ -15,7 +15,8 @@
  * Several workers can run at once: each due email goes to one of them,
  * and sweeps skip rows another worker or a request is using.
  * Reads DATABASE_URL, SITE_URL (for links in emails) and MAILER (`log`,
- * the default, prints emails instead of sending them).
+ * the default, prints emails; `resend` sends them, with RESEND_API_KEY and
+ * EMAIL_FROM).
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
