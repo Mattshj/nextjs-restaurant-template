@@ -6,12 +6,11 @@ import {
   useId,
   useRef,
   useState,
-  useSyncExternalStore,
   type FormEvent,
   type ReactNode,
 } from "react";
 
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { getSavedGuestDetailsAction } from "@/features/booking/actions";
@@ -57,17 +56,6 @@ type EnquiryFormState = { status: "idle" } | SendEnquiryResult;
 
 const idle: EnquiryFormState = { status: "idle" };
 
-const neverChanges = () => () => {};
-
-/** Whether this is running in the browser, with the form's handlers attached. */
-function useHydrated() {
-  return useSyncExternalStore(
-    neverChanges,
-    () => true,
-    () => false,
-  );
-}
-
 const labelClass = "text-sm font-semibold text-muted-on-graphite";
 const legendClass = "font-heading text-xl font-bold tracking-heading";
 
@@ -92,9 +80,7 @@ function readFields(form: HTMLFormElement): EnquiryFields {
  * filled in, but only where they're still empty.
  *
  * Fields can be typed into as soon as the page shows, but the button waits
- * for hydration: a form posted without it gets no answer. Next.js (16.4)
- * replies to one on a partially prerendered page without the page's static
- * part, so the guest would see a blank page with their enquiry sent.
+ * for hydration (see `SubmitButton`).
  */
 export function EnquiryForm({
   action = sendEnquiryAction,
@@ -102,7 +88,6 @@ export function EnquiryForm({
 }: EnquiryFormProps) {
   const [state, setState] = useState(idle);
   const [sending, setSending] = useState(false);
-  const hydrated = useHydrated();
   const formRef = useRef<HTMLFormElement>(null);
   const baseId = useId();
   const idFor = (name: EnquiryField) => `${baseId}-${name}`;
@@ -377,14 +362,13 @@ export function EnquiryForm({
             {message}
           </p>
         )}
-        <Button
-          type="submit"
+        <SubmitButton
           size="lg"
-          disabled={!hydrated || sending}
+          disabled={sending}
           className="w-full font-bold sm:w-auto sm:self-start"
         >
           {sending ? "Sending…" : "Send enquiry"}
-        </Button>
+        </SubmitButton>
         <noscript>
           <p className="text-sm text-muted-on-graphite">
             Sending an enquiry needs JavaScript. Please turn it on and reload

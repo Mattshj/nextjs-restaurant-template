@@ -2,7 +2,7 @@
 
 import { useActionState, useId } from "react";
 
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 
 import { verifyEmailAction, type VerifyEmailState } from "./actions";
 
@@ -20,8 +20,8 @@ const initialState: VerifyEmailState = { message: null };
 
 /**
  * Confirms an email with a button rather than on opening the link, so a
- * mail scanner that follows links can't use the token up. Works before
- * hydration; a success leaves for the account page.
+ * mail scanner that follows links can't use the token up. A success
+ * leaves for the account page.
  */
 export function VerifyEmailForm({
   token,
@@ -42,15 +42,14 @@ export function VerifyEmailForm({
           {state.message}
         </p>
       )}
-      <Button
-        type="submit"
+      <SubmitButton
         size="lg"
         disabled={pending}
         aria-describedby={state.message ? errorId : undefined}
         className="w-full font-bold sm:w-auto sm:self-start"
       >
         {pending ? "Confirming…" : "Confirm my email"}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }

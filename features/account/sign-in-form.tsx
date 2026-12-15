@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useId } from "react";
 
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { FORGOT_PASSWORD_PATH } from "@/lib/accounts/rules";
 
@@ -21,9 +21,8 @@ type GuestSignInFormProps = {
 const initialState: GuestSignInState = { message: null, email: "" };
 
 /**
- * Guest sign-in. A plain form posting to a Server Action, so it works
- * before hydration. After a failed attempt it keeps the email, clears the
- * password (React resets the form) and says why.
+ * Guest sign-in, through a Server Action. After a failed attempt it keeps
+ * the email, clears the password (React resets the form) and says why.
  */
 export function GuestSignInForm({
   action = guestSignInAction,
@@ -79,14 +78,13 @@ export function GuestSignInForm({
         </p>
       )}
 
-      <Button
-        type="submit"
+      <SubmitButton
         size="lg"
         disabled={pending}
         className="w-full font-bold sm:w-auto sm:self-start"
       >
         {pending ? "Signing in…" : "Sign in"}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }

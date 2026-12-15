@@ -2,7 +2,7 @@
 
 import { useActionState, useId } from "react";
 
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 
 import type { SignInState } from "./actions";
@@ -18,9 +18,8 @@ const labelClass = "text-sm font-semibold text-muted-on-graphite";
 const initialState: SignInState = { message: null, email: "" };
 
 /**
- * Staff sign-in. A plain form posting to a Server Action, so it works
- * before hydration. After a failed attempt it keeps the email, clears the
- * password (React resets the form) and says why.
+ * Staff sign-in, through a Server Action. After a failed attempt it keeps
+ * the email, clears the password (React resets the form) and says why.
  */
 export function SignInForm({ action = signInAction }: SignInFormProps) {
   const [state, formAction, pending] = useActionState(action, initialState);
@@ -68,14 +67,13 @@ export function SignInForm({ action = signInAction }: SignInFormProps) {
         </p>
       )}
 
-      <Button
-        type="submit"
+      <SubmitButton
         size="lg"
         disabled={pending}
         className="w-full font-bold sm:w-auto sm:self-start"
       >
         {pending ? "Signing in…" : "Sign in"}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }

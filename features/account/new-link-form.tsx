@@ -2,7 +2,7 @@
 
 import { useActionState, useId } from "react";
 
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 
 import { requestNewLinkAction, type NewLinkState } from "./actions";
@@ -58,15 +58,14 @@ export function NewLinkForm({
         </p>
       )}
 
-      <Button
-        type="submit"
+      <SubmitButton
         size="lg"
         variant="outline"
         disabled={pending}
         className="w-full font-bold sm:w-auto sm:self-start"
       >
         {pending ? "Sending…" : "Send a new link"}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }

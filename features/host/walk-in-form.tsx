@@ -2,7 +2,7 @@
 
 import { useActionState, useId } from "react";
 
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { GUEST_NAME_MAX, PARTY_SIZE_MAX, PARTY_SIZE_MIN } from "@/lib/booking";
 import type { LocationId } from "@/lib/types";
@@ -26,8 +26,7 @@ const initialState: WalkInState = {
 
 /**
  * Seats a party that walked in at the smallest free table that fits, from
- * now. The name is optional. A plain form posting to a Server Action, so
- * it works before hydration; after a failure it keeps what was typed.
+ * now. The name is optional. After a failure it keeps what was typed.
  */
 export function WalkInForm({
   locationId,
@@ -89,9 +88,9 @@ export function WalkInForm({
             className="h-11 sm:w-64"
           />
         </div>
-        <Button type="submit" disabled={pending} className="sm:self-end">
+        <SubmitButton disabled={pending} className="sm:self-end">
           {pending ? "Seating…" : "Seat walk-in"}
-        </Button>
+        </SubmitButton>
       </form>
       {state.message && (
         <p id={ids.error} role="alert" className="font-semibold">
