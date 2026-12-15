@@ -370,7 +370,7 @@ test.describe("guest directory", () => {
       // stream in behind <Suspense>, so it takes the page's inline script
       // to swap them in for the fallback, as on every dynamic page here;
       // without scripts they are in the HTML but hidden.
-      expect(await page.content()).toContain(email);
+      await expect.poll(() => page.content()).toContain(email);
     });
   });
 });

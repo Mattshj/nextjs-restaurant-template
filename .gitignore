@@ -13,6 +13,9 @@
 !.yarn/releases
 !.yarn/versions
 
+# local PostgreSQL data (pnpm db:local)
+/.local-db/
+
 # testing
 /coverage
 /playwright-report/
