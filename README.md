@@ -4,7 +4,7 @@
 
 Website and booking platform for Hearthwick, a fictional multi-location restaurant group: a concept project by MapleCatch Solutions.
 
-The goal is to show real engineering depth behind a polished restaurant site: a booking engine that handles many users at once, a host dashboard, CRM and analytics. The current stage is the foundation, the homepage and online booking from PostgreSQL: live availability, race-safe table holds with per-guest limits, confirmed bookings with a reference, and a page where guests change or cancel a booking with that reference and their email. Guests can also create an optional account, which lists every booking made with their email and lets them change or cancel upcoming ones. The full menu is at `/menu`, where guests filter by diet and leave out allergens.
+The goal is to show real engineering depth behind a polished restaurant site: a booking engine that handles many users at once, a host dashboard, CRM and analytics. The current stage is the foundation, the homepage and online booking from PostgreSQL: live availability, race-safe table holds with per-guest limits, confirmed bookings with a reference, and a page where guests change or cancel a booking with that reference and their email. Guests can also create an optional account, which lists every booking made with their email and lets them change or cancel upcoming ones. The full menu is at `/menu`, where guests filter by diet and leave out allergens. At `/order` they order from it for pickup, and pay when they collect.
 
 > **Status:** in early development. Features are added through small, reviewed pull requests; see the commit history and closed PRs for progress.
 
@@ -57,7 +57,7 @@ Copy `.env.example` to `.env.local` for local overrides. In every deployed envir
 
 ### Database
 
-The booking engine uses PostgreSQL 16 with [Drizzle ORM](https://orm.drizzle.team). Without a database the pages load, but finding a table and signing in fail. There's no need to install one:
+The booking engine uses PostgreSQL 16 with [Drizzle ORM](https://orm.drizzle.team). Without a database the pages load, but finding a table, ordering for pickup and signing in fail (`BOOKING_SERVICE=mock` covers bookings only). There's no need to install one:
 
 ```bash
 pnpm db:local   # leave it running beside `pnpm dev`
@@ -83,13 +83,15 @@ pnpm test:integration   # rebuilds the test database and runs integration tests
 
 Guests don't need an account to book, but can create one at `/sign-up`: they confirm their email with the link the worker sends, then sign in at `/sign-in` to `/account`. It opens on their next booking (how soon it is, with change, cancel and add to calendar) and a few numbers: upcoming bookings, visits, a favourite location once there is one, and when they joined. Below, under Upcoming, Past and Cancelled tabs (kept in `?tab=`), it lists every booking made with their confirmed email, including those from before the account existed; upcoming ones can be changed or cancelled there, or added to a calendar (an `.ics` file, also offered after booking and on `/manage-booking`), and past ones booked again with the same place and party. Each has a history: when it was booked, moved or cancelled, and when the restaurant seated the guest. A signed-in guest's name, email and phone are filled in when they book. Once signed in, the header's "Sign in" link becomes "Your account". At `/account/settings` guests edit their name and phone, choose their preferences (a reminder email the day before each booking, on unless turned off, and a usual party size and favourite location for the booking form to start with), change their password (which signs them out everywhere else), sign out everywhere, or delete the account; their bookings stay, and can still be managed with the reference and email. A forgotten password is reset from `/forgot-password` with a link that works once for 30 minutes. Guest and staff accounts are separate.
 
-Staff sign in at `/staff/sign-in` (linked from the footer) to reach the host dashboard at `/host`, which lists each location's bookings by day. Badges beside each guest show their tags (allergies and "do not book" first), which visit this is and any past no-shows. On today's sheet, hosts mark guests seated or no-shows (a no-show frees the table) and seat walk-ins at the smallest free table. A guest's name opens their profile: contact details, visits, no-shows, cancellations, their usual party and favourite location, and their bookings, each with a history naming the staff member who acted. Staff tag guests (VIP, regular, allergy, accessibility needs, do not book) and leave notes for each other; guests never see either. Every guest is listed at `/host/guests`, most recently seated first, with their visits, no-shows, last visit, next booking and tags; staff search it by part of a name or email (typos included), a phone number's digits, or a booking reference, which opens that guest's profile. Managers also get insights at `/host/insights`: a location's covers per day, bookings and walk-ins, no-show and cancellation rates, the median time between booking and sitting down, and the busiest days and hours, for the last 28 days or a chosen range of up to 366. Hosts are shown "Managers only" there. There is no public sign-up; create an account with:
+Staff sign in at `/staff/sign-in` (linked from the footer) to reach the host dashboard at `/host`, which lists each location's bookings by day. Badges beside each guest show their tags (allergies and "do not book" first), which visit this is and any past no-shows. On today's sheet, hosts mark guests seated or no-shows (a no-show frees the table) and seat walk-ins at the smallest free table. A guest's name opens their profile: contact details, visits, no-shows, cancellations, their usual party and favourite location, and their bookings, each with a history naming the staff member who acted. Staff tag guests (VIP, regular, allergy, accessibility needs, do not book) and leave notes for each other; guests never see either. Every guest is listed at `/host/guests`, most recently seated first, with their visits, no-shows, last visit, next booking and tags; staff search it by part of a name or email (typos included), a phone number's digits, or a booking reference, which opens that guest's profile. Managers also get insights at `/host/insights`: a location's covers per day, bookings and walk-ins, no-show and cancellation rates, the median time between booking and sitting down, and the busiest days and hours, for the last 28 days or a chosen range of up to 366. Hosts are shown "Managers only" there. Every location's pickup orders for a day are at `/host/orders`, by pickup time, where staff mark each one ready, then collected, or cancel it, which emails the guest. There is no public sign-up; create an account with:
 
 ```bash
 STAFF_PASSWORD='at least 12 characters' pnpm staff:create --name "Sam Host" --email sam@example.com --role host
 ```
 
-Guests are emailed when a booking is confirmed, changed or cancelled. The email is queued in the database with the booking change, and the background worker sends it. The worker also queues a reminder for each booking starting within the next 24 hours (once per booking time, and not for bookings made in the last 6 hours). The worker also sweeps old rows: expired holds, stale rate-limit windows, emails sent over 30 days ago and expired sessions. Run it alongside the app:
+At `/order`, guests choose a location, fill a basket (kept in their browser, so it survives a reload), pick a day and time up to a week ahead, and get a reference. Pickup times are every 15 minutes while the location is open, need 45 minutes' notice, and take six orders each; these rules are constants in `lib/orders.ts`. No prices are shown or stored yet, and nothing is paid online. Guests can't change an order online: they contact the restaurant.
+
+Guests are emailed when a booking is confirmed, changed or cancelled, and when a pickup order is placed or cancelled. The email is queued in the database with the change it reports, and the background worker sends it. The worker also queues a reminder for each booking starting within the next 24 hours (once per booking time, and not for bookings made in the last 6 hours). The worker also sweeps old rows: expired holds, stale rate-limit windows, emails sent over 30 days ago and expired sessions. Run it alongside the app:
 
 ```bash
 pnpm worker   # prints emails to the console unless MAILER=resend
@@ -129,14 +131,14 @@ The food and room photos in `assets/photos/` were generated with AI (Figma's ima
 app/              Routes, root layout and design tokens (globals.css)
 components/ui/    shadcn/ui components, restyled to Hearthwick
 components/       Shared layout pieces (header, footer, section header)
-features/         Feature code: home sections, booking panel, manage booking, staff sign-in, guest accounts
+features/         Feature code: home sections, booking panel, manage booking, pickup orders, staff sign-in, guest accounts
 lib/              Types, content, booking rules and utilities
 lib/auth/         Staff authentication (Better Auth) and the staff data access layer
 lib/accounts/     Guest accounts (a separate Better Auth instance) and the guest data access layer
-lib/email/        Guest emails (bookings and accounts): their content and the mailer that sends them
+lib/email/        Guest emails (bookings, pickup orders and accounts): their content and the mailer that sends them
 lib/host/         Host dashboard data (staff only)
 lib/mock/         In-memory booking service, for unit tests and demos
-lib/db/           Database schema, client, seed data, booking service and email outbox
+lib/db/           Database schema, client, seed data, booking and order services and email outbox
 drizzle/          Generated SQL migrations
 scripts/          Database scripts (migrate, seed, staff accounts) and the background worker
 tests/integration/ Integration test setup (test database)
