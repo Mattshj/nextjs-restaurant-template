@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 
 import { MobileNavLink } from "@/components/mobile-nav";
 import { getCurrentGuest } from "@/lib/accounts";
@@ -14,9 +15,21 @@ import type { NavLink } from "@/lib/types";
  * remounted (and closed) when the session arrives.
  */
 
+/**
+ * The header is on every page, so a session that can't be read (the
+ * database is down) gives the signed-out link rather than an error that
+ * would take the whole site with it. Pages that need the guest still fail.
+ */
 async function currentAccountLink(): Promise<NavLink> {
-  const guest = await getCurrentGuest();
-  return guest?.emailVerified ? accountLink : signInLink;
+  try {
+    const guest = await getCurrentGuest();
+    return guest?.emailVerified ? accountLink : signInLink;
+  } catch (error) {
+    // Next.js signals "render this per request" by throwing.
+    unstable_rethrow(error);
+    console.error("The header couldn't read the guest's session.", error);
+    return signInLink;
+  }
 }
 
 /** The header's inline account link, shown from `lg` up. */

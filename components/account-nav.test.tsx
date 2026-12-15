@@ -8,8 +8,17 @@ import { CurrentHeaderAccountLink, CurrentMobileNavLink } from "./account-nav";
 import { MobileNav } from "./mobile-nav";
 
 let guest: Guest | null = null;
-vi.mock("@/lib/accounts", () => ({ getCurrentGuest: async () => guest }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+let sessionError: Error | null = null;
+vi.mock("@/lib/accounts", () => ({
+  getCurrentGuest: async () => {
+    if (sessionError) throw sessionError;
+    return guest;
+  },
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  unstable_rethrow: () => {},
+}));
 
 const signedIn: Guest = {
   id: "guest-1",
@@ -27,6 +36,7 @@ const signedIn: Guest = {
 
 beforeEach(() => {
   guest = null;
+  sessionError = null;
 });
 
 describe("CurrentHeaderAccountLink", () => {
@@ -48,6 +58,19 @@ describe("CurrentHeaderAccountLink", () => {
       "href",
       "/account",
     );
+  });
+});
+
+describe("when the session can't be read", () => {
+  it("offers sign-in, so the page around the header still shows", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    sessionError = new Error("database is down");
+
+    render(await CurrentHeaderAccountLink());
+
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeVisible();
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
   });
 });
 
