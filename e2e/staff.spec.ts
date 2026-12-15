@@ -250,7 +250,9 @@ test.describe("guest profiles", () => {
     await expect(row.getByText("First visit", { exact: true })).toBeVisible();
 
     await page.goto("/host/guests/0b5c6a3e-2f1d-4c8b-9e7a-1d2c3b4a5f60");
-    await expect(page.getByText("This page could not be found.")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "No such guest" }),
+    ).toBeVisible();
   });
 });
 
