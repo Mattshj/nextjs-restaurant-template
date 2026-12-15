@@ -55,7 +55,15 @@ Copy `.env.example` to `.env.local` for local overrides. In every deployed envir
 
 ### Database
 
-The booking engine uses PostgreSQL 16 with [Drizzle ORM](https://orm.drizzle.team). One-time local setup, as a Postgres superuser (replace the password):
+The booking engine uses PostgreSQL 16 with [Drizzle ORM](https://orm.drizzle.team). Without a database the pages load, but finding a table and signing in fail. There's no need to install one:
+
+```bash
+pnpm db:local   # leave it running beside `pnpm dev`
+```
+
+It runs PostgreSQL from `node_modules` on port 5433, keeps its data in `.local-db/` (git-ignored; delete the folder to start again), creates the app and test databases, applies migrations, loads the seed data, and writes `.env.local` with fresh secrets if there isn't one. To confirm a guest account locally, run `pnpm worker` and open the link it prints.
+
+To use your own PostgreSQL instead, run this once as a superuser (replace the password):
 
 ```sql
 CREATE ROLE hearthwick LOGIN PASSWORD 'change-me';
@@ -102,6 +110,7 @@ After changing `lib/db/schema.ts`, run `pnpm db:generate --name <change>` and co
 | `pnpm test:watch`       | Run the unit tests in watch mode                                                                                                    |
 | `pnpm test:integration` | Run integration tests against `TEST_DATABASE_URL`                                                                                   |
 | `pnpm db:generate`      | Generate a SQL migration from `lib/db/schema.ts`                                                                                    |
+| `pnpm db:local`         | Run PostgreSQL for local development, migrated and seeded                                                                           |
 | `pnpm db:migrate`       | Apply migrations (`--test` for the test database)                                                                                   |
 | `pnpm db:seed`          | Load development data                                                                                                               |
 | `pnpm staff:create`     | Create a staff account (`--name`, `--email`, `--role` `host` or `manager`; password from `STAFF_PASSWORD`)                          |

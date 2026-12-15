@@ -16,6 +16,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env.local --import tsx scripts/db-migrate.mts",
     "db:seed": "node --env-file-if-exists=.env.local --import tsx scripts/db-seed.mts",
+    "db:local": "node --import tsx scripts/db-local.mts",
     "staff:create": "node --env-file-if-exists=.env.local --import tsx scripts/staff-create.mts",
     "worker": "node --env-file-if-exists=.env.local --import tsx scripts/worker.mts",
     "test:integration": "vitest run --config vitest.integration.config.mts"
@@ -48,6 +49,7 @@
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6.3.0",
     "drizzle-kit": "^0.31.11",
+    "embedded-postgres": "16.16.0-beta.19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "eslint-config-prettier": "^10.1.8",
