@@ -35,9 +35,25 @@ describe("mailers", () => {
   });
 
   it("picks the mailer named by MAILER, and refuses unknown ones", () => {
-    expect(getMailer("log")).toBeDefined();
-    expect(() => getMailer("carrier-pigeon")).toThrow(
-      'MAILER must be "log" (got "carrier-pigeon").',
+    expect(getMailer({})).toBeDefined();
+    expect(getMailer({ MAILER: "log" })).toBeDefined();
+    expect(() => getMailer({ MAILER: "carrier-pigeon" })).toThrow(
+      'MAILER must be "log" or "resend" (got "carrier-pigeon").',
     );
+  });
+
+  it("needs a key and a sender before it uses Resend", () => {
+    const settings = {
+      MAILER: "resend",
+      RESEND_API_KEY: "re_test",
+      EMAIL_FROM: "Hearthwick <bookings@hearthwick.example>",
+    };
+
+    expect(getMailer(settings)).toBeDefined();
+    for (const missing of ["RESEND_API_KEY", "EMAIL_FROM"]) {
+      expect(() => getMailer({ ...settings, [missing]: "" })).toThrow(
+        "MAILER=resend needs RESEND_API_KEY and EMAIL_FROM.",
+      );
+    }
   });
 });

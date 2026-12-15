@@ -1,3 +1,5 @@
+import { createResendMailer } from "./resend";
+
 /** An email ready to hand to a provider. */
 export type EmailMessage = {
   to: string;
@@ -24,7 +26,7 @@ export type Mailer = {
 
 /**
  * Writes each email to the console instead of sending it: for local
- * development, until a real provider is configured.
+ * development, and the default.
  */
 export function createLogMailer(
   log: (line: string) => void = console.log,
@@ -64,12 +66,23 @@ export function createMemoryMailer(): MemoryMailer {
 }
 
 /**
- * The mailer named by `MAILER`. Only `log` exists until a provider is
- * chosen.
+ * The mailer named by `MAILER`: `log` (the default) or `resend`, which
+ * also needs `RESEND_API_KEY` and `EMAIL_FROM`.
  *
- * @throws if `MAILER` names anything else.
+ * @throws if `MAILER` names anything else or a setting is missing, so the
+ *   worker stops at start-up instead of failing every email.
  */
-export function getMailer(name: string = process.env.MAILER ?? "log"): Mailer {
+export function getMailer(
+  env: Record<string, string | undefined> = process.env,
+): Mailer {
+  const name = env.MAILER ?? "log";
   if (name === "log") return createLogMailer();
-  throw new Error(`MAILER must be "log" (got "${name}").`);
+  if (name === "resend") {
+    const { RESEND_API_KEY: apiKey, EMAIL_FROM: from } = env;
+    if (!apiKey || !from) {
+      throw new Error("MAILER=resend needs RESEND_API_KEY and EMAIL_FROM.");
+    }
+    return createResendMailer({ apiKey, from });
+  }
+  throw new Error(`MAILER must be "log" or "resend" (got "${name}").`);
 }

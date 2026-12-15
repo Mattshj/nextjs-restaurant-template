@@ -42,16 +42,18 @@ Open [http://localhost:3000](http://localhost:3000) to see the site.
 
 Copy `.env.example` to `.env.local` for local overrides. In every deployed environment, set:
 
-| Variable             | Purpose                                                                                                                                  |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `SITE_URL`           | Public base URL, used for canonical links, Open Graph URLs, the sitemap and structured data. Defaults to `http://localhost:3000`.        |
-| `DATABASE_URL`       | PostgreSQL connection string for the app and the `db:*` scripts.                                                                         |
-| `TEST_DATABASE_URL`  | Separate PostgreSQL database for integration tests. Its name must end in `_test`, because the test setup rebuilds its schema.            |
-| `BOOKING_SERVICE`    | `database` (default) or `mock`. `mock` serves availability and bookings from memory, for demos without a database; the e2e tests use it. |
-| `CLIENT_KEY_SECRET`  | Secret for hashing client IP addresses into the keys used by per-client hold limits. Without it, limits reset when the server restarts.  |
-| `BETTER_AUTH_SECRET` | Signs staff and guest session cookies and email verification links. Required in production.                                              |
-| `MAILER`             | How the worker sends email: `log` (default) prints each email instead of sending it, until a provider is added.                          |
-| `BETTER_AUTH_URL`    | Origin staff and guests sign in from. Defaults to `SITE_URL`.                                                                            |
+| Variable             | Purpose                                                                                                                                   |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `SITE_URL`           | Public base URL, used for canonical links, Open Graph URLs, the sitemap and structured data. Defaults to `http://localhost:3000`.         |
+| `DATABASE_URL`       | PostgreSQL connection string for the app and the `db:*` scripts.                                                                          |
+| `TEST_DATABASE_URL`  | Separate PostgreSQL database for integration tests. Its name must end in `_test`, because the test setup rebuilds its schema.             |
+| `BOOKING_SERVICE`    | `database` (default) or `mock`. `mock` serves availability and bookings from memory, for demos without a database; the e2e tests use it.  |
+| `CLIENT_KEY_SECRET`  | Secret for hashing client IP addresses into the keys used by per-client hold limits. Without it, limits reset when the server restarts.   |
+| `BETTER_AUTH_SECRET` | Signs staff and guest session cookies and email verification links. Required in production.                                               |
+| `MAILER`             | How the worker sends email: `log` (default) prints each email instead of sending it; `resend` sends it with [Resend](https://resend.com). |
+| `RESEND_API_KEY`     | Resend API key. Required with `MAILER=resend`.                                                                                            |
+| `EMAIL_FROM`         | Sender, e.g. `Hearthwick <bookings@example.com>`, at a domain verified with Resend. Required with `MAILER=resend`.                        |
+| `BETTER_AUTH_URL`    | Origin staff and guests sign in from. Defaults to `SITE_URL`.                                                                             |
 
 ### Database
 
@@ -90,7 +92,7 @@ STAFF_PASSWORD='at least 12 characters' pnpm staff:create --name "Sam Host" --em
 Guests are emailed when a booking is confirmed, changed or cancelled. The email is queued in the database with the booking change, and the background worker sends it. The worker also queues a reminder for each booking starting within the next 24 hours (once per booking time, and not for bookings made in the last 6 hours). The worker also sweeps old rows: expired holds, stale rate-limit windows, emails sent over 30 days ago and expired sessions. Run it alongside the app:
 
 ```bash
-pnpm worker   # prints emails to the console until a provider is added (MAILER=log)
+pnpm worker   # prints emails to the console unless MAILER=resend
 ```
 
 After changing `lib/db/schema.ts`, run `pnpm db:generate --name <change>` and commit the new SQL file in `drizzle/`.
