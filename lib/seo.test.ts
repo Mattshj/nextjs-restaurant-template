@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { menuItems } from "./data/menu";
 import {
   absoluteUrl,
+  buildMenuJsonLd,
   buildRestaurantJsonLd,
   getSiteUrl,
   serializeJsonLd,
@@ -63,6 +65,22 @@ describe("buildRestaurantJsonLd", () => {
 
   it("never publishes placeholder content such as [ADDRESS]", () => {
     expect(JSON.stringify(graph)).not.toMatch(/\[(ADDRESS|PRICE)\]/);
+  });
+});
+
+describe("buildMenuJsonLd", () => {
+  it("lists every dish with the diets it suits, and no placeholder prices", () => {
+    const jsonLd = buildMenuJsonLd(new URL("https://hearthwick.example"));
+    const items = jsonLd.hasMenuSection.flatMap((s) => s.hasMenuItem);
+
+    expect(items).toHaveLength(menuItems.length);
+    expect(
+      items.find((item) => item.name === "Charred leeks")?.suitableForDiet,
+    ).toEqual([
+      "https://schema.org/VeganDiet",
+      "https://schema.org/GlutenFreeDiet",
+    ]);
+    expect(JSON.stringify(jsonLd)).not.toContain("[PRICE]");
   });
 });
 

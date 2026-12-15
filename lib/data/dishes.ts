@@ -1,26 +1,15 @@
-import type { Dish } from "@/lib/types";
+import { menuItems, type MenuItem, type MenuItemId } from "./menu";
 
-/**
- * Dishes featured in the "From the hearth" section.
- * Prices are placeholders until real content is provided.
- */
-export const featuredDishes = [
-  {
-    name: "Ember-roasted carrots",
-    price: "[PRICE]",
-    description: "Whipped feta, dukkah, honey",
-    labels: ["Vegetarian", "Gluten-free"],
-  },
-  {
-    name: "Half chicken, fire-roasted",
-    price: "[PRICE]",
-    description: "Charred lemon, salsa verde",
-    labels: ["Gluten-free"],
-  },
-  {
-    name: "Hanger steak",
-    price: "[PRICE]",
-    description: "Bone marrow jus, crispy potatoes",
-    labels: ["Chef’s pick"],
-  },
-] as const satisfies readonly Dish[];
+/** Dishes featured in the homepage's "From the hearth" section, in order. */
+export const featuredDishIds = [
+  "ember-carrots",
+  "half-chicken",
+  "hanger-steak",
+] as const satisfies readonly MenuItemId[];
+
+export type FeaturedDishId = (typeof featuredDishIds)[number];
+
+export const featuredDishes: readonly (MenuItem & { id: FeaturedDishId })[] =
+  menuItems.filter((item): item is MenuItem & { id: FeaturedDishId } =>
+    (featuredDishIds as readonly string[]).includes(item.id),
+  );

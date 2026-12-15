@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { locations } from "@/lib/data/locations";
+import { menu, menuItemLabels } from "@/lib/data/menu";
 import { siteName } from "@/lib/data/site";
 
 const LOCAL_SITE_URL = "http://localhost:3000";
@@ -90,9 +91,43 @@ export function buildRestaurantJsonLd(base: URL = getSiteUrl()) {
         url: absoluteUrl(`/?location=${location.id}#book`, base),
         servesCuisine: "Wood-fired, seasonal",
         acceptsReservations: true,
+        hasMenu: absoluteUrl("/menu", base),
         parentOrganization: { "@id": organizationId },
       })),
     ],
+  };
+}
+
+/** schema.org diets for the labels a dish can carry. */
+const schemaDiets: Record<string, string> = {
+  Vegan: "https://schema.org/VeganDiet",
+  Vegetarian: "https://schema.org/VegetarianDiet",
+  "Gluten-free": "https://schema.org/GlutenFreeDiet",
+};
+
+/**
+ * schema.org structured data for the menu page. Prices are omitted rather
+ * than filled with the `[PRICE]` placeholder, like addresses above.
+ */
+export function buildMenuJsonLd(base: URL = getSiteUrl()) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "Menu",
+    name: `${siteName} menu`,
+    url: absoluteUrl("/menu", base),
+    hasMenuSection: menu.map((section) => ({
+      "@type": "MenuSection",
+      name: section.name,
+      description: section.summary,
+      hasMenuItem: section.items.map((item) => ({
+        "@type": "MenuItem",
+        name: item.name,
+        description: item.description,
+        suitableForDiet: menuItemLabels(item)
+          .map((label) => schemaDiets[label])
+          .filter(Boolean),
+      })),
+    })),
   };
 }
 

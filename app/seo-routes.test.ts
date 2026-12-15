@@ -13,6 +13,7 @@ describe("sitemap", () => {
 
     expect(sitemap().map((entry) => entry.url)).toEqual([
       "https://hearthwick.example/",
+      "https://hearthwick.example/menu",
       "https://hearthwick.example/manage-booking",
     ]);
   });

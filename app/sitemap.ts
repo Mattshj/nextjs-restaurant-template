@@ -4,7 +4,7 @@ import { absoluteUrl } from "@/lib/seo";
 
 /**
  * Sitemap served at `/sitemap.xml`. Lists only routes that exist; add each
- * new page (menu, locations, private dining) here when it ships.
+ * new page here when it ships.
  */
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
@@ -12,6 +12,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
       url: absoluteUrl("/"),
       changeFrequency: "weekly",
       priority: 1,
+    },
+    {
+      url: absoluteUrl("/menu"),
+      changeFrequency: "monthly",
+      priority: 0.8,
     },
     {
       url: absoluteUrl("/manage-booking"),
