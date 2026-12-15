@@ -53,6 +53,27 @@ describe("DayNav", () => {
     );
   });
 
+  it("stays on the page it's told it's on", () => {
+    render(
+      <DayNav
+        locationId="riverside"
+        date="2026-12-10"
+        today="2026-12-09"
+        path="/host/orders"
+      />,
+    );
+
+    const hrefs = screen
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href"));
+    expect(hrefs).not.toHaveLength(0);
+    for (const href of hrefs) expect(href).toMatch(/^\/host\/orders\?/);
+    expect(screen.getByLabelText("Go to date").closest("form")).toHaveAttribute(
+      "action",
+      "/host/orders",
+    );
+  });
+
   it("jumps to any date at the current location", () => {
     render(
       <DayNav locationId="old-town" date="2026-12-09" today="2026-12-09" />,

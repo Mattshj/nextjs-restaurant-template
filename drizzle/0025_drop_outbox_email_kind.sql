@@ -1,0 +1,1 @@
+DROP TYPE "public"."outbox_email_kind";

@@ -20,10 +20,15 @@ import {
 } from "@/lib/auth/rules";
 import { getDb } from "@/lib/db";
 import { createDatabaseBookingService } from "@/lib/db/bookings";
+import { createDatabaseOrderService } from "@/lib/db/orders";
 import { createDatabaseRateLimiter } from "@/lib/db/rate-limit";
 import { createMockBookingService } from "@/lib/mock/bookings";
 import { createMemoryRateLimiter } from "@/lib/mock/rate-limit";
-import type { BookingService, RateLimiter } from "@/lib/types";
+import {
+  ORDER_ATTEMPTS_PER_WINDOW,
+  ORDER_ATTEMPT_WINDOW_MINUTES,
+} from "@/lib/orders";
+import type { BookingService, OrderService, RateLimiter } from "@/lib/types";
 
 let service: BookingService | undefined;
 
@@ -43,6 +48,17 @@ let service: BookingService | undefined;
 export function getBookingService(): BookingService {
   service ??= createService(bookingServiceChoice());
   return service;
+}
+
+let orderService: OrderService | undefined;
+
+/**
+ * Pickup orders, behind the order page's Server Actions. Always in
+ * PostgreSQL, like accounts: the mock only stands in for bookings.
+ */
+export function getOrderService(): OrderService {
+  orderService ??= createDatabaseOrderService(getDb());
+  return orderService;
 }
 
 const rateLimiters = new Map<string, RateLimiter>();
@@ -124,6 +140,19 @@ export function getPasswordResetRateLimiter(): RateLimiter {
     "password-reset",
     PASSWORD_RESETS_PER_WINDOW,
     PASSWORD_RESET_WINDOW_MINUTES,
+  );
+}
+
+/**
+ * Limits pickup orders per client ({@link ORDER_ATTEMPTS_PER_WINDOW} per
+ * {@link ORDER_ATTEMPT_WINDOW_MINUTES} minutes), so a script can't fill
+ * the kitchen's pickup times or flood an inbox.
+ */
+export function getOrderRateLimiter(): RateLimiter {
+  return rateLimiter(
+    "order",
+    ORDER_ATTEMPTS_PER_WINDOW,
+    ORDER_ATTEMPT_WINDOW_MINUTES,
   );
 }
 

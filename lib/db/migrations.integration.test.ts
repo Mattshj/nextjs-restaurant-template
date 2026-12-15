@@ -123,3 +123,32 @@ describe("0011_email_templates", () => {
     expect(oldType).toHaveLength(0);
   });
 });
+
+describe("0024_pickup_orders", () => {
+  it("keeps the emails already queued, and one reminder per booking time", async () => {
+    await migrateUpTo("0023_release_email_kind");
+    await db.execute(sql`
+      insert into email_outbox (kind, recipient, details)
+      values ('account_exists', 'guest@example.com',
+              '{"name": "Alex Doe", "url": null}'::jsonb)
+    `);
+
+    await migrate(db, { migrationsFolder: MIGRATIONS });
+
+    expect(await db.select().from(emailOutbox)).toMatchObject([
+      { kind: "account_exists", orderId: null, status: "pending" },
+    ]);
+    // 0023 dropped these so the column could change type.
+    const [{ rules }] = await db.execute<{ rules: number }>(sql`
+      select (select count(*) from pg_indexes
+                where indexname = 'email_outbox_reminder_once')::int
+           + (select count(*) from pg_constraint
+                where conname = 'email_outbox_booking_kind')::int as rules
+    `);
+    expect(rules).toBe(2);
+    const oldType = await db.execute(
+      sql`select 1 from pg_type where typname = 'outbox_email_kind'`,
+    );
+    expect(oldType).toHaveLength(0);
+  });
+});
