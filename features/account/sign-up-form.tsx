@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useId } from "react";
 
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import {
   GUEST_PASSWORD_MAX,
@@ -28,8 +28,7 @@ const initialState: SignUpState = {
 };
 
 /**
- * Sign-up. Posts to a Server Action, so it works before hydration. Once
- * sent, it's replaced by "check your inbox", whether or not the email
+ * Sign-up, through a Server Action. Once sent, it's replaced by "check your inbox", whether or not the email
  * already had an account.
  */
 export function SignUpForm({ action = signUpAction }: SignUpFormProps) {
@@ -121,14 +120,13 @@ export function SignUpForm({ action = signUpAction }: SignUpFormProps) {
         </p>
       )}
 
-      <Button
-        type="submit"
+      <SubmitButton
         size="lg"
         disabled={pending}
         className="w-full font-bold sm:w-auto sm:self-start"
       >
         {pending ? "Creating your account…" : "Create account"}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }

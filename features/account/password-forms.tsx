@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useId } from "react";
 
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import {
   FORGOT_PASSWORD_PATH,
@@ -37,7 +37,7 @@ const forgotInitial: ForgotPasswordState = {
 
 /**
  * Asks for a password reset link. The answer is the same whether or not
- * the email has an account. Works before hydration.
+ * the email has an account.
  */
 export function ForgotPasswordForm({
   action = requestPasswordResetAction,
@@ -80,14 +80,13 @@ export function ForgotPasswordForm({
         </p>
       )}
 
-      <Button
-        type="submit"
+      <SubmitButton
         size="lg"
         disabled={pending}
         className="w-full font-bold sm:w-auto sm:self-start"
       >
         {pending ? "Sending…" : "Email me a link"}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }
@@ -105,9 +104,8 @@ type ResetPasswordFormProps = {
 const resetInitial: ResetPasswordState = { message: null, linkFailed: false };
 
 /**
- * Sets a new password with the token from a reset link. Works before
- * hydration; a success signs the guest in and leaves for their account.
- * Once the link has failed, it offers a new one instead.
+ * Sets a new password with the token from a reset link. A success signs
+ * the guest in and leaves for their account. Once the link has failed, it offers a new one instead.
  */
 export function ResetPasswordForm({
   token,
@@ -182,14 +180,13 @@ export function ResetPasswordForm({
         </p>
       )}
 
-      <Button
-        type="submit"
+      <SubmitButton
         size="lg"
         disabled={pending}
         className="w-full font-bold sm:w-auto sm:self-start"
       >
         {pending ? "Saving…" : "Set new password"}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }

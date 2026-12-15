@@ -52,7 +52,7 @@ export default function AccessibilityPage() {
           <p>
             The site hasn’t had an independent audit, and people who use screen
             readers every day haven’t tested it. Some pages, such as booking a
-            table, need JavaScript.
+            table or signing in, need JavaScript.
           </p>
         </InfoSection>
 

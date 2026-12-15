@@ -2,7 +2,7 @@
 
 import { useActionState, useId } from "react";
 
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import {
   GUEST_PASSWORD_MAX,
@@ -31,8 +31,8 @@ import {
 import { hintClass, labelClass } from "./styles";
 
 /*
- * The forms on a guest's settings page. Each posts to a Server Action, so
- * it works before hydration, and says what happened in the form itself.
+ * The forms on a guest's settings page. Each posts to a Server Action and
+ * says what happened in the form itself.
  */
 
 /** A form's outcome: a status when it worked, an alert when it didn't. */
@@ -124,14 +124,13 @@ export function ProfileForm({
         message={state.message}
       />
 
-      <Button
-        type="submit"
+      <SubmitButton
         size="lg"
         disabled={pending}
         className="w-full font-bold sm:w-auto sm:self-start"
       >
         {pending ? "Saving…" : "Save details"}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }
@@ -211,14 +210,13 @@ export function ChangePasswordForm({
         message={state.message}
       />
 
-      <Button
-        type="submit"
+      <SubmitButton
         size="lg"
         disabled={pending}
         className="w-full font-bold sm:w-auto sm:self-start"
       >
         {pending ? "Changing…" : "Change password"}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }
@@ -259,20 +257,19 @@ export function DeleteAccountForm({
 
       <Outcome id={ids.error} ok={false} message={state.message} />
 
-      <Button
-        type="submit"
+      <SubmitButton
         variant="outline"
         size="lg"
         disabled={pending}
         className="w-full font-bold sm:w-auto sm:self-start"
       >
         {pending ? "Deleting…" : "Delete my account"}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }
 
-/** A native select, styled like the other fields, so it works pre-hydration. */
+/** A native select, styled like the other fields, usable before hydration. */
 const selectClass =
   "h-13 w-full rounded-lg bg-background px-3.5 text-base font-medium text-foreground sm:max-w-xs";
 
@@ -371,14 +368,13 @@ export function PreferencesForm({
         message={state.message}
       />
 
-      <Button
-        type="submit"
+      <SubmitButton
         size="lg"
         disabled={pending}
         className="w-full font-bold sm:w-auto sm:self-start"
       >
         {pending ? "Saving…" : "Save preferences"}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }

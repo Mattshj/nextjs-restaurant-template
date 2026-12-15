@@ -4,7 +4,7 @@ import { format } from "date-fns";
 import { useActionState, useId } from "react";
 
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 import { Textarea } from "@/components/ui/textarea";
 import { GUEST_TAG_LABELS, GUEST_TAGS, NOTE_MAX } from "@/lib/crm/rules";
 import type { GuestNote, GuestProfileTag } from "@/lib/types";
@@ -47,8 +47,7 @@ type GuestTagsProps = {
 
 /**
  * A guest's tags as toggle buttons (pressed when the guest has the tag),
- * then who added each. Each button is its own small form, so tagging
- * works before the page has hydrated.
+ * then who added each. Each button is its own small form.
  */
 export function GuestTags({
   profileId,
@@ -74,15 +73,14 @@ export function GuestTags({
                 <input type="hidden" name="profileId" value={profileId} />
                 <input type="hidden" name="tag" value={tag} />
                 <input type="hidden" name="on" value={String(!on)} />
-                <Button
-                  type="submit"
+                <SubmitButton
                   size="sm"
                   variant={on ? "primary" : "outline"}
                   aria-pressed={on}
                   disabled={pending}
                 >
                   {GUEST_TAG_LABELS[tag]}
-                </Button>
+                </SubmitButton>
               </form>
             </li>
           );
@@ -170,13 +168,12 @@ export function GuestNotes({
           className="border border-muted-foreground bg-card"
         />
         <Failure id={ids.failure} message={state.message} />
-        <Button
-          type="submit"
+        <SubmitButton
           disabled={pending}
           className="w-full font-bold sm:w-auto sm:self-start"
         >
           {pending ? "Adding…" : "Add note"}
-        </Button>
+        </SubmitButton>
       </form>
 
       <Failure id={ids.gone} message={deleted.message} />
@@ -200,15 +197,14 @@ export function GuestNotes({
                 {note.deletableUntil && (
                   <form action={deleteFormAction}>
                     <input type="hidden" name="noteId" value={note.id} />
-                    <Button
-                      type="submit"
+                    <SubmitButton
                       size="sm"
                       variant="ghost"
                       disabled={deleting}
                       aria-label={`Delete your note from ${formatWhen(note.createdAt)}`}
                     >
                       Delete
-                    </Button>
+                    </SubmitButton>
                   </form>
                 )}
               </div>

@@ -2,6 +2,7 @@
 
 import { useActionState, useRef, useState } from "react";
 
+import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
 import { ORDER_MOVES, formatOrderReference } from "@/lib/orders";
 import type { DayOrder } from "@/lib/types";
@@ -60,8 +61,7 @@ export function OrderControls({
                 can&rsquo;t be undone.
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button
-                  type="submit"
+                <SubmitButton
                   name="to"
                   value="cancelled"
                   size="sm"
@@ -70,7 +70,7 @@ export function OrderControls({
                   autoFocus
                 >
                   Cancel order
-                </Button>
+                </SubmitButton>
                 <Button
                   type="button"
                   size="sm"
@@ -89,8 +89,7 @@ export function OrderControls({
           ) : (
             <div className="flex flex-wrap gap-2">
               {next && due && (
-                <Button
-                  type="submit"
+                <SubmitButton
                   name="to"
                   value={next}
                   size="sm"
@@ -98,7 +97,7 @@ export function OrderControls({
                   aria-label={`${moveLabels[next]} ${reference}`}
                 >
                   {moveLabels[next]}
-                </Button>
+                </SubmitButton>
               )}
               <Button
                 ref={cancelRef}

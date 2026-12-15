@@ -10,7 +10,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 import { ENQUIRY_STATUS_LABELS, ENQUIRY_STATUSES } from "@/lib/enquiries/rules";
 import type { StaffEnquiry } from "@/lib/types";
 
@@ -82,9 +82,8 @@ type StatusButtonsProps = {
 };
 
 /**
- * Buttons moving one enquiry to each of the other statuses. A plain form,
- * so it works before hydration. Each button names the guest for screen
- * readers, since every card has the same ones.
+ * Buttons moving one enquiry to each of the other statuses. Each button
+ * names the guest for screen readers, since every card has the same ones.
  */
 export function StatusButtons({ enquiry }: StatusButtonsProps) {
   const changes = useContext(StatusContext);
@@ -98,9 +97,8 @@ export function StatusButtons({ enquiry }: StatusButtonsProps) {
         (status) => {
           const { action } = ENQUIRY_STATUS_LABELS[status];
           return (
-            <Button
+            <SubmitButton
               key={status}
-              type="submit"
               name="to"
               value={status}
               size="sm"
@@ -115,7 +113,7 @@ export function StatusButtons({ enquiry }: StatusButtonsProps) {
               aria-label={`${action}: ${enquiry.name}`}
             >
               {action}
-            </Button>
+            </SubmitButton>
           );
         },
       )}

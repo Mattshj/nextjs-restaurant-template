@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 import type { DayBooking } from "@/lib/types";
 
 import { markArrivalAction, type ArrivalState } from "./actions";
@@ -23,8 +23,7 @@ const initialState: ArrivalState = { message: null };
 /**
  * Buttons to mark one of today's bookings: "Seat", "No-show" once its time
  * has passed, and "Undo" once marked ("Remove" for a walk-in, which undoes
- * it altogether). A plain form, so it works before hydration. Each button
- * names the guest for screen readers, since every row has the same ones.
+ * it altogether). Each button names the guest for screen readers, since every row has the same ones.
  */
 export function ArrivalControls({
   booking,
@@ -42,8 +41,7 @@ export function ArrivalControls({
       <div className="flex flex-wrap gap-2">
         {booking.arrival === null ? (
           <>
-            <Button
-              type="submit"
+            <SubmitButton
               name="arrival"
               value="seated"
               size="sm"
@@ -51,10 +49,9 @@ export function ArrivalControls({
               aria-label={label("Seat")}
             >
               Seat
-            </Button>
+            </SubmitButton>
             {due && (
-              <Button
-                type="submit"
+              <SubmitButton
                 name="arrival"
                 value="no_show"
                 size="sm"
@@ -63,12 +60,11 @@ export function ArrivalControls({
                 aria-label={label("No-show")}
               >
                 No-show
-              </Button>
+              </SubmitButton>
             )}
           </>
         ) : (
-          <Button
-            type="submit"
+          <SubmitButton
             name="arrival"
             value="undo"
             size="sm"
@@ -77,7 +73,7 @@ export function ArrivalControls({
             aria-label={label(undo)}
           >
             {undo}
-          </Button>
+          </SubmitButton>
         )}
       </div>
       <p aria-live="polite" className="text-sm font-semibold empty:hidden">

@@ -352,13 +352,21 @@ test.describe("guest directory", () => {
     test.use({ javaScriptEnabled: false });
 
     test("the search is a plain GET form, answered by the server", async ({
+      browser,
       page,
     }, testInfo) => {
       needsAccount();
       const { email } = await guestInDatabase(testInfo, "no-js");
-      await page.goto("/staff/sign-in");
-      await signIn(page, account.email, account.password);
-      await expect(page).toHaveURL(/\/host$/);
+
+      // Signing in needs JavaScript, so a browser with it does that part.
+      const signedIn = await browser.newContext({ javaScriptEnabled: true });
+      const signInPage = await signedIn.newPage();
+      await asOwnClient({ page: signInPage }, testInfo);
+      await signInPage.goto("/staff/sign-in");
+      await signIn(signInPage, account.email, account.password);
+      await expect(signInPage).toHaveURL(/\/host$/);
+      await page.context().addCookies(await signedIn.cookies());
+      await signedIn.close();
 
       await page.goto("/host/guests");
       const main = page.getByRole("main");
